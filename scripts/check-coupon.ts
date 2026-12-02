@@ -79,6 +79,14 @@ for (const [method, listTotal, finalAmount, taxes, cardFee, net, vendor, mm, hf]
   check(`repasse ${method} without vendor`,
     nv.vendorComm === 0 && nv.netAfterTax === net && Math.round((nv.mmComm + nv.hfComm) * 100) === Math.round(net * 100), nv);
 }
+// Links InfinitePay do MENTORIA10: o valor no final do link deve ser o total com desconto
+const linksSeed = {
+  card5: "https://link.infinitepay.io/mentoria-mm/VC1DLTUtSQ-llDglXdHk1-10753,26",
+  card10: "https://link.infinitepay.io/mentoria-mm/VC1DLUEtSQ-3jBwfT20N1-11673,00",
+};
+const brlLink = (v: number) => v.toFixed(2).replace(".", ",");
+check("link 5x termina no total com desconto", linksSeed.card5.endsWith("-" + brlLink(applyDiscount(11948.07, 10).final)));
+check("link 10x termina no total com desconto", linksSeed.card10.endsWith("-" + brlLink(applyDiscount(12970, 10).final)));
 if (failed > 0) {
   console.log(`${failed} check(s) FAILED`);
   process.exit(1);

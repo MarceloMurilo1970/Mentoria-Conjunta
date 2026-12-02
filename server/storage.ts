@@ -233,13 +233,23 @@ export class DbStorage implements IStorage {
   async seedDefaultCoupons(): Promise<void> {
     // Idempotent: never overwrites admin edits to an existing coupon.
     // valid_until = 2027-02-15 19:00 (-03:00) = 22:00 UTC (column is timestamp without tz, drizzle reads it as UTC).
+    // Links InfinitePay já com o valor descontado (5x total R$ 10.753,26; 10x total R$ 11.673,00).
+    const card5Link = "https://link.infinitepay.io/mentoria-mm/VC1DLTUtSQ-llDglXdHk1-10753,26";
+    const card10Link = "https://link.infinitepay.io/mentoria-mm/VC1DLUEtSQ-3jBwfT20N1-11673,00";
     await db.execute(sql`
-      INSERT INTO coupons (code, description, discount_percent, turma_id, active, max_uses, valid_from, valid_until)
-      VALUES ('MENTORIA10', 'Cupom de 10% — Turma 6', 10, 'turma_6', true, NULL, NULL, '2027-02-15 22:00:00')
+      INSERT INTO coupons (code, description, discount_percent, turma_id, active, max_uses, valid_from, valid_until, card_5_payment_link, card_10_payment_link)
+      VALUES ('MENTORIA10', 'Cupom de 10% — Turma 6', 10, 'turma_6', true, NULL, NULL, '2027-02-15 22:00:00', ${card5Link}, ${card10Link})
       ON CONFLICT (code) DO NOTHING
     `);
+    // Cupom já existente: só preenche link vazio, nunca sobrescreve edição manual do admin.
+    await db.execute(sql`
+      UPDATE coupons SET
+        card_5_payment_link = CASE WHEN COALESCE(TRIM(card_5_payment_link), '') = '' THEN ${card5Link} ELSE card_5_payment_link END,
+        card_10_payment_link = CASE WHEN COALESCE(TRIM(card_10_payment_link), '') = '' THEN ${card10Link} ELSE card_10_payment_link END
+      WHERE code = 'MENTORIA10'
+        AND (COALESCE(TRIM(card_5_payment_link), '') = '' OR COALESCE(TRIM(card_10_payment_link), '') = '')
+    `);
   }
-
   async createManualRegistration(data: ManualRegistrationData): Promise<Registration> {
     const result = await db.insert(registrations).values({
       name: data.name,

@@ -217,13 +217,13 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
             </div>
           ) : paymentMethod === "installments" ? (
             <div className="space-y-4 max-w-md mx-auto text-center">
-              <Button
-                onClick={() => window.open(paymentLink, "_blank", "noopener,noreferrer")}
+              {card5Link ? (<Button
+                onClick={() => window.open(card5Link, "_blank", "noopener,noreferrer")}
                 size="lg"
                 data-testid="button-payment"
               >
                 Pagar 5x R$ {formatPrice(parcela5Done)}
-              </Button>
+              </Button>) : couponLinkNote}
               <p className="text-sm text-muted-foreground">
                 Total: R$ {formatPrice(total5Done)}<br />
                 Sua inscrição será confirmada após a aprovação do pagamento.<br />
@@ -293,13 +293,13 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
               <p className="text-muted-foreground mb-6">
                 Enviamos um email com o link de pagamento. Clique no botão abaixo para pagar parcelado no cartão.
               </p>
-              <Button
-                onClick={() => window.open(paymentLink, "_blank", "noopener,noreferrer")}
+              {card5Link ? (<Button
+                onClick={() => window.open(card5Link, "_blank", "noopener,noreferrer")}
                 size="lg"
                 data-testid="button-payment"
               >
                 Pagar 5x R$ {formatPrice(parcela5Done)}
-              </Button>
+              </Button>) : couponLinkNote}
               <p className="text-sm text-muted-foreground">
                 Total: R$ {formatPrice(total5Done)}<br />
                 Sua inscrição será confirmada após a aprovação do pagamento.<br />

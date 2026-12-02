@@ -16,9 +16,11 @@ function getApiKey(): string {
 }
 
 function turmaLabel(turma: string | null): string {
+  if (turma === "turma_6") return "Turma 6";
+  if (turma === "turma_5") return "Turma 5";
   if (turma === "turma_4") return "Turma 4";
   if (turma === "turma_3") return "Turma 3";
-  return "Turma 3";
+  return "Turma 6";
 }
 
 export async function emitNFPartial(registration: {

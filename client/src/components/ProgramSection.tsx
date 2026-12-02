@@ -31,22 +31,23 @@ interface Module {
   sessions: Session[];
 }
 
-const modulesByTurma: Record<"segundas" | "quartas" | "turma5", Module[]> = {
-  turma5: [
+const modulesByTurma: Record<"segundas" | "quartas" | "turma6", Module[]> = {
+  // Módulo 2: datas aguardam confirmação do Hamilton.
+  turma6: [
     {
       number: 1,
       title: "Transição para conselhos",
       instructor: "Marcelo Murilo",
       duration: "8H",
       sessions: [
-        { number: 1, date: "14/out", startTime: "19:00", endTime: "20:00", topic: "Definindo seu nicho e propósito" },
-        { number: 2, date: "21/out", startTime: "19:00", endTime: "20:00", topic: "Perfil de conselheiro que vende" },
-        { number: 3, date: "28/out", startTime: "19:00", endTime: "20:00", topic: "Posts que geram oportunidades" },
-        { number: 4, date: "04/nov", startTime: "19:00", endTime: "20:00", topic: "Interações que multiplicam alcance" },
-        { number: 5, date: "11/nov", startTime: "19:00", endTime: "20:00", topic: "Conectando com quem importa" },
-        { number: 6, date: "18/nov", startTime: "19:00", endTime: "20:00", topic: "Vendas e eventos estratégicos" },
-        { number: 7, date: "25/nov", startTime: "19:00", endTime: "20:00", topic: "Aspectos práticos dos conselhos" },
-        { number: 8, date: "02/dez", startTime: "19:00", endTime: "20:00", topic: "Integração e planejamento futuros" },
+        { number: 1, date: "15/fev", startTime: "19:00", endTime: "20:00", topic: "Definindo seu nicho e propósito" },
+        { number: 2, date: "22/fev", startTime: "19:00", endTime: "20:00", topic: "Perfil de conselheiro que vende" },
+        { number: 3, date: "01/mar", startTime: "19:00", endTime: "20:00", topic: "Posts que geram oportunidades" },
+        { number: 4, date: "08/mar", startTime: "19:00", endTime: "20:00", topic: "Interações que multiplicam alcance" },
+        { number: 5, date: "15/mar", startTime: "19:00", endTime: "20:00", topic: "Conectando com quem importa" },
+        { number: 6, date: "22/mar", startTime: "19:00", endTime: "20:00", topic: "Vendas e eventos estratégicos" },
+        { number: 7, date: "29/mar", startTime: "19:00", endTime: "20:00", topic: "Aspectos práticos dos conselhos" },
+        { number: 8, date: "05/abr", startTime: "19:00", endTime: "20:00", topic: "Integração e planejamento futuros" },
       ]
     },
     {
@@ -55,10 +56,10 @@ const modulesByTurma: Record<"segundas" | "quartas" | "turma5", Module[]> = {
       instructor: "Hamilton Felix",
       duration: "4H",
       sessions: [
-        { number: 1, date: "09/dez", startTime: "19:00", endTime: "20:00", topic: "Prospecção de empresas" },
-        { number: 2, date: "09/dez", startTime: "20:00", endTime: "21:00", topic: "Fechamento de Projetos" },
-        { number: 3, date: "16/dez", startTime: "19:00", endTime: "20:00", topic: "Implementando o Conselho" },
-        { number: 4, date: "16/dez", startTime: "20:00", endTime: "21:00", topic: "Evoluindo o Conselho" },
+        { number: 1, date: "12/abr", startTime: "19:00", endTime: "20:00", topic: "Prospecção de empresas" },
+        { number: 2, date: "12/abr", startTime: "20:00", endTime: "21:00", topic: "Fechamento de Projetos" },
+        { number: 3, date: "19/abr", startTime: "19:00", endTime: "20:00", topic: "Implementando o Conselho" },
+        { number: 4, date: "19/abr", startTime: "20:00", endTime: "21:00", topic: "Evoluindo o Conselho" },
       ]
     }
   ],
@@ -338,8 +339,8 @@ const sessionDetails: Record<string, SessionDetail> = {
 
 export default function ProgramSection() {
   const [selectedSession, setSelectedSession] = useState<{ moduleNumber: number; sessionNumber: number } | null>(null);
-  // Only Turma 5 is open now (turmas 3 e 4 encerradas)
-  const turma: "segundas" | "quartas" | "turma5" = "turma5";
+  // Only Turma 6 is open now (turmas 3, 4 e 5 encerradas)
+  const turma: "segundas" | "quartas" | "turma6" = "turma6";
 
   const modules = modulesByTurma[turma];
 
@@ -363,10 +364,10 @@ export default function ProgramSection() {
           {/* Turma ativa */}
           <div className="inline-flex items-center gap-1 bg-muted p-1 rounded-lg">
             <span className="px-5 py-2 rounded-md text-sm font-semibold bg-background text-foreground shadow-sm">
-              Turma 5 — Quartas-feiras
+              Turma 6 — Segundas-feiras
             </span>
           </div>
-          <p className="text-sm text-muted-foreground mt-3">Início: 14 de outubro de 2026 • 19h</p>
+          <p className="text-sm text-muted-foreground mt-3">Início: 15 de fevereiro de 2027 • 19h</p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

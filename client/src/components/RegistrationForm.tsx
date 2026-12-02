@@ -26,26 +26,26 @@ interface PriceInfo {
 interface RegistrationFormProps {
   onSuccess?: () => void;
   priceInfo?: PriceInfo;
-  defaultTurma?: "turma_3" | "turma_4" | "turma_5";
-  onTurmaChange?: (turma: "turma_3" | "turma_4" | "turma_5") => void;
+  defaultTurma?: "turma_6";
+  onTurmaChange?: (turma: "turma_6") => void;
 }
 
 const DEFAULT_PRICES: PriceInfo = {
-  pixPrice: 9400,
-  installmentPrice: 2085,
-  installmentTotal: 10425,
-  installment10Price: 1100,
-  installment10Total: 11000,
-  batchName: "Lote 3",
+  pixPrice: 10756.65,
+  installmentPrice: 2389.61,
+  installmentTotal: 11948.07,
+  installment10Price: 1297,
+  installment10Total: 12970,
+  batchName: "Inscrição",
   paymentLink: "https://link.infinitepay.io/mentoria-mm/VC1DLTUtSQ-WOHFgM1mHD-11950,00",
   paymentLink10: "https://link.infinitepay.io/mentoria-mm/VC1DLUEtSQ-Z62S8A2tl5-12970,00",
 };
 
 function formatPrice(price: number): string {
-  return price.toLocaleString("pt-BR", { minimumFractionDigits: 0 });
+  return price.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES, defaultTurma, onTurmaChange }: RegistrationFormProps) {
+export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES, defaultTurma = "turma_6", onTurmaChange }: RegistrationFormProps) {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "installments" | "installments10" | null>(null);
   const [emailError, setEmailError] = useState(false);
@@ -61,7 +61,7 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
     watch,
   } = useForm<InsertRegistration>({
     resolver: zodResolver(insertRegistrationSchema),
-    defaultValues: defaultTurma ? { turma: defaultTurma } : undefined,
+    defaultValues: { turma: defaultTurma },
   });
 
   const selectedPayment = watch("paymentMethod");
@@ -339,16 +339,22 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
             <RadioGroup
               defaultValue={defaultTurma}
               onValueChange={(value) => {
-                setValue("turma", value as "turma_3" | "turma_4" | "turma_5");
-                onTurmaChange?.(value as "turma_3" | "turma_4" | "turma_5");
+                setValue("turma", value as "turma_6");
+                onTurmaChange?.(value as "turma_6");
               }}
               className="space-y-3"
             >
-              <div className={`flex items-start space-x-3 p-4 rounded-lg border-2 transition-colors ${watch("turma") === "turma_5" ? "border-primary bg-primary/5" : "border-border hover-elevate"}`}>
-                <RadioGroupItem value="turma_5" id="turma_5" data-testid="radio-turma5" />
-                <Label htmlFor="turma_5" className="flex-1 cursor-pointer">
-                  <div className="font-semibold text-foreground">Turma 5 — Quartas-feiras <span className="text-orange-600 font-semibold ml-2">Inscrições abertas!</span></div>
-                  <div className="text-sm text-muted-foreground mt-1">Início: 14 de outubro de 2026 • 19h</div>
+              <div className={`flex items-start space-x-3 p-4 rounded-lg border-2 transition-colors ${watch("turma") === "turma_6" ? "border-primary bg-primary/5" : "border-border hover-elevate"}`}>
+                <RadioGroupItem value="turma_6" id="turma_6" data-testid="radio-turma6" />
+                <Label htmlFor="turma_6" className="flex-1 cursor-pointer">
+                  <div className="font-semibold text-foreground">Turma 6 — Segundas-feiras <span className="text-orange-600 font-semibold ml-2">Inscrições abertas!</span></div>
+                  <div className="text-sm text-muted-foreground mt-1">Início: 15 de fevereiro de 2027 • 19h</div>
+                </Label>
+              </div>
+              <div className="flex items-start space-x-3 p-4 rounded-lg border-2 bg-muted/50 opacity-60 cursor-not-allowed">
+                <RadioGroupItem value="turma_5" id="turma_5" data-testid="radio-turma5" disabled />
+                <Label htmlFor="turma_5" className="flex-1">
+                  <div className="font-semibold text-foreground">Turma 5 — Quartas-feiras <span className="text-red-600 font-bold ml-2">ENCERRADA</span></div>
                 </Label>
               </div>
               <div className="flex items-start space-x-3 p-4 rounded-lg border-2 bg-muted/50 opacity-60 cursor-not-allowed">

@@ -128,6 +128,29 @@ export async function sendTestEmail(toEmail: string) {
 }
 
 function getTurmaScheduleHtml(turma?: string): string {
+  if (turma === "turma_6") {
+    return `
+      <h4 style="color: #0070f3; margin-top: 20px;">Módulo 1 - Transição para conselhos (Marcelo Murilo)</h4>
+      <p style="font-size: 13px; color: #666;">Segundas-feiras, 19:00 às 20:00</p>
+      <ul style="line-height: 1.8; font-size: 14px;">
+        <li><strong>Sessão 1 - 15/fev:</strong> Definindo seu nicho e propósito</li>
+        <li><strong>Sessão 2 - 22/fev:</strong> Perfil de conselheiro que vende</li>
+        <li><strong>Sessão 3 - 01/mar:</strong> Posts que geram oportunidades</li>
+        <li><strong>Sessão 4 - 08/mar:</strong> Interações que multiplicam alcance</li>
+        <li><strong>Sessão 5 - 15/mar:</strong> Conectando com quem importa</li>
+        <li><strong>Sessão 6 - 22/mar:</strong> Vendas e eventos estratégicos</li>
+        <li><strong>Sessão 7 - 29/mar:</strong> Aspectos práticos dos conselhos</li>
+        <li><strong>Sessão 8 - 05/abr:</strong> Integração e planejamento futuros</li>
+      </ul>
+      <h4 style="color: #0070f3; margin-top: 20px;">Módulo 2 - Criando novos conselhos (Hamilton Felix)</h4>
+      <ul style="line-height: 1.8; font-size: 14px;">
+        <li><strong>Sessão 9 - 12/abr (19:00-20:00):</strong> Prospecção de empresas</li>
+        <li><strong>Sessão 10 - 12/abr (20:00-21:00):</strong> Fechamento de Projetos</li>
+        <li><strong>Sessão 11 - 19/abr (19:00-20:00):</strong> Implementando o Conselho</li>
+        <li><strong>Sessão 12 - 19/abr (20:00-21:00):</strong> Evoluindo o Conselho</li>
+      </ul>
+    `;
+  }
   if (turma === "turma_3") {
     return `
       <h4 style="color: #0070f3; margin-top: 20px;">Módulo 1 - Transição para conselhos (Marcelo Murilo)</h4>
@@ -204,7 +227,8 @@ export async function sendRegistrationEmail(
   let installment10Total = 11000;
   let paymentLink = "";
   let paymentLink10 = "";
-  let turmaName = turma === "turma_4" ? "Turma 4 — Quartas-feiras" : "Turma 3 — Segundas-feiras";
+  let turmaName = turma === "turma_4" ? "Turma 4 — Quartas-feiras" : turma === "turma_3" ? "Turma 3 — Segundas-feiras" : "Turma 6 — Segundas-feiras";
+  const turmaPeriod = turma === "turma_6" ? "Fevereiro a Abril de 2027" : "Agosto a Outubro de 2026";
   let batchName = "Lote 3";
   
   if (turmaConfig && turmaConfig.batches && Array.isArray(turmaConfig.batches)) {
@@ -217,8 +241,8 @@ export async function sendRegistrationEmail(
       const card5Plan = currentBatch.plans.find(p => p.id === "installments");
       const card10Plan = currentBatch.plans.find(p => p.id === "installments10");
       if (pixPlan) pixPrice = pixPlan.totalAmount;
-      if (card5Plan) { installmentTotal = card5Plan.totalAmount; installmentPrice = Math.round(card5Plan.totalAmount / card5Plan.installments); paymentLink = card5Plan.paymentLink; }
-      if (card10Plan) { installment10Total = card10Plan.totalAmount; installment10Price = Math.round(card10Plan.totalAmount / card10Plan.installments); paymentLink10 = card10Plan.paymentLink; }
+      if (card5Plan) { installmentTotal = card5Plan.totalAmount; installmentPrice = Math.round(card5Plan.totalAmount / card5Plan.installments * 100) / 100; paymentLink = card5Plan.paymentLink; }
+      if (card10Plan) { installment10Total = card10Plan.totalAmount; installment10Price = Math.round(card10Plan.totalAmount / card10Plan.installments * 100) / 100; paymentLink10 = card10Plan.paymentLink; }
     }
     turmaName = turmaConfig.name;
   }
@@ -274,7 +298,7 @@ export async function sendRegistrationEmail(
       <h2 style="color: #0070f3;">Inscrição Recebida com Sucesso!</h2>
       <p>Olá ${name},</p>
       <p>Sua inscrição para a <strong>${turmaName}</strong> da Mentoria Conjunta de <strong>Marcelo Murilo e Hamilton Felix</strong> foi recebida com sucesso!</p>
-      <p><strong>Período:</strong> Agosto a Outubro de 2026 — 12 sessões ao vivo</p>
+      <p><strong>Período:</strong> ${turmaPeriod} — 12 sessões ao vivo</p>
       
       ${getPaymentInstructions()}
       ${observationsSection}
@@ -409,11 +433,13 @@ export async function sendRegistrationListEmail(
     'turma_2': 'Turma 2 (Legado)',
     'turma_3': 'Turma 3 — Segundas-feiras',
     'turma_4': 'Turma 4 — Quartas-feiras',
+    'turma_5': 'Turma 5 — Quartas-feiras',
+    'turma_6': 'Turma 6 — Segundas-feiras',
   };
 
   // Build table per turma
   let tablesHtml = '';
-  const turmaOrder = ['turma_3', 'turma_4', 'turma_2'];
+  const turmaOrder = ['turma_6', 'turma_5', 'turma_3', 'turma_4', 'turma_2'];
   
   for (const turmaId of turmaOrder) {
     const regs = grouped[turmaId];
@@ -455,7 +481,7 @@ export async function sendRegistrationListEmail(
     `;
   }
 
-  const totalNew = (grouped['turma_3']?.length || 0) + (grouped['turma_4']?.length || 0);
+  const totalNew = (grouped['turma_3']?.length || 0) + (grouped['turma_4']?.length || 0) + (grouped['turma_5']?.length || 0) + (grouped['turma_6']?.length || 0);
 
   const htmlContent = `
     <div style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto;">

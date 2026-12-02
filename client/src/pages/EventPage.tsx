@@ -146,7 +146,7 @@ const testimonials = [
 export default function EventPage() {
   const [showStickyBanner, setShowStickyBanner] = useState(false);
   const registrationRef = useRef<HTMLDivElement>(null);
-  const priceInfo = useBatchPrices("turma_5");
+  const priceInfo = useBatchPrices("turma_6");
   const batchesOpen = isBatchesOpen(new Date());
   const comingSoon = isBatchesComingSoon(new Date());
 
@@ -194,7 +194,7 @@ export default function EventPage() {
             {/* Badge — over the gradient at the bottom of the image */}
             <div className="absolute bottom-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 bg-black/60 backdrop-blur-sm text-yellow-400 px-3 py-1 rounded-full text-[11px] font-semibold border border-yellow-400/30 whitespace-nowrap">
               <Sparkles className="w-3 h-3" />
-              Mentoria — Turma 5
+              Mentoria — Turma 6
             </div>
           </div>
         </div>
@@ -577,21 +577,21 @@ export default function EventPage() {
               {batchesOpen ? 'Inscrições Abertas' : comingSoon ? 'Inscrições em Breve' : 'Inscrições Encerradas'}
             </div>
             <h2 className="text-3xl md:text-4xl font-bold text-white mb-4">
-              Mentoria Turma 5
+              Mentoria Turma 6
             </h2>
             <p className="text-xl text-gray-400">
-              Outubro a Dezembro de 2026 — 12 sessões ao vivo com Marcelo Murilo e Hamilton Felix
+              Fevereiro a Abril de 2027 — 12 sessões ao vivo com Marcelo Murilo e Hamilton Felix
             </p>
           </div>
 
           {/* Batch Pricing / Coming Soon */}
           <div className="mb-12">
-            <BatchPricing currentDate={new Date()} />
+            <BatchPricing currentDate={new Date()} turmaId="turma_6" />
           </div>
 
           {/* Registration Form */}
           {batchesOpen ? (
-            <RegistrationForm priceInfo={priceInfo} defaultTurma="turma_5" />
+            <RegistrationForm priceInfo={priceInfo} defaultTurma="turma_6" />
           ) : (
             <Card className="max-w-2xl mx-auto border-gray-700 bg-gray-900/50">
               <CardContent className="py-12 text-center">
@@ -601,7 +601,7 @@ export default function EventPage() {
                 </h3>
                 <p className="text-gray-400">
                   {comingSoon
-                    ? 'As inscrições para a próxima turma serão abertas em 2027. Fique atento — em breve, mais novidades!'
+                    ? 'As inscrições da Turma 6 abrem em breve. Fique atento!'
                     : 'O período de inscrições foi encerrado.'}
                 </p>
               </CardContent>
@@ -632,7 +632,7 @@ export default function EventPage() {
                 <Sparkles className="w-5 h-5 flex-shrink-0" />
                 <span className="text-sm sm:text-base font-medium text-center sm:text-left">
                   <span className="hidden sm:inline">✨ Inscrições Abertas! </span>
-                  Turma 5 — Quartas-feiras • Garanta a sua vaga!
+                  Turma 6 — Segundas-feiras • Garanta a sua vaga!
                 </span>
               </div>
               <Button 
@@ -653,7 +653,7 @@ export default function EventPage() {
               <div className="flex items-center gap-3 text-white">
                 <Clock className="w-5 h-5 flex-shrink-0 text-yellow-400" />
                 <span className="text-sm sm:text-base font-medium text-center sm:text-left">
-                  {comingSoon ? 'Nova turma em 2027 — inscrições em breve!' : 'Inscrições encerradas — aguarde a próxima turma!'}
+                  {comingSoon ? 'Turma 6 — inscrições em breve!' : 'Inscrições encerradas — aguarde a próxima turma!'}
                 </span>
               </div>
               <Button 

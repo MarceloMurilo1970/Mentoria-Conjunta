@@ -905,6 +905,7 @@ export class DbStorage implements IStorage {
         const allConfigs = await db.select().from(turmaConfigs);
         const t3 = allConfigs.find(c => c.turmaId === "turma_3");
         const t5 = allConfigs.find(c => c.turmaId === "turma_5");
+        const t6 = allConfigs.find(c => c.turmaId === "turma_6");
         if (t3) {
           const t3Batches = t3.batches as any[];
           const lote3 = t3Batches.find((b: any) => b.batch === 3);
@@ -915,7 +916,8 @@ export class DbStorage implements IStorage {
           const isCorrectVendorRate = t3.vendorCommissionRate === EXPECTED_VENDOR_RATE;
           const isSimplified = t3Batches.length === 1; // Only 1 batch (no historical lotes)
           const hasTurma5 = !!t5; // turma_5 must exist
-          if (isCorrectPix && isCorrectCard5 && isCorrectVendorRate && isSimplified && hasTurma5) {
+          const hasTurma6 = !!t6; // turma_6 must exist
+          if (isCorrectPix && isCorrectCard5 && isCorrectVendorRate && isSimplified && hasTurma5 && hasTurma6) {
             return; // Already up-to-date, skip
           }
         }
@@ -946,7 +948,7 @@ export class DbStorage implements IStorage {
       ]},
     ];
 
-    // turma_3 and turma_4 (22.9% vendor) — current pricing, 3 plans only
+    // turma_3 to turma_6 (22.9% vendor) — current pricing, 3 plans only
     const t34Batches: BatchPricingItem[] = [
       { batch: 3, label: "Preços Atuais", deadline: "07/08/2026", plans: [
         { id: "pix", label: "PIX", totalAmount: 10756.65, installments: 1, feeRate: 0, paymentLink: "" },
@@ -1001,6 +1003,20 @@ export class DbStorage implements IStorage {
       {
         turmaId: "turma_5",
         name: "Turma 5 — Quartas-feiras",
+        active: false,
+        taxRate: 0.1175,
+        card5FeeRate: 0.088,
+        card10FeeRate: 0.1506,
+        vendorCommissionRate: 0.229,
+        mmRate: 0.6667,
+        hfRate: 0.3333,
+        card5PaymentLink: "https://link.infinitepay.io/mentoria-mm/VC1DLTUtSQ-WOHFgM1mHD-11950,00",
+        card10PaymentLink: "https://link.infinitepay.io/mentoria-mm/VC1DLUEtSQ-Z62S8A2tl5-12970,00",
+        batches: t34Batches,
+      },
+      {
+        turmaId: "turma_6",
+        name: "Turma 6 — Segundas-feiras",
         active: true,
         taxRate: 0.1175,
         card5FeeRate: 0.088,

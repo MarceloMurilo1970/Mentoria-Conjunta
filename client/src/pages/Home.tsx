@@ -138,7 +138,7 @@ export default function Home() {
     registrationRef.current?.scrollIntoView({ behavior: "smooth" });
   };
 
-  const [selectedTurma, setSelectedTurma] = useState<"turma_3" | "turma_4" | "turma_5">("turma_5");
+  const [selectedTurma, setSelectedTurma] = useState<"turma_6">("turma_6");
 
   const batchesOpen = isBatchesOpen(new Date());
   const comingSoon = isBatchesComingSoon(new Date());
@@ -843,7 +843,7 @@ export default function Home() {
                       {comingSoon ? 'Inscrições em breve!' : 'Inscrições Encerradas'}
                     </h3>
                     <p className="text-muted-foreground">
-                      {comingSoon ? 'A Turma 5 começa em 14 de outubro de 2026. As inscrições abrem em breve!' : 'O período de inscrições foi encerrado.'}
+                      {comingSoon ? 'A Turma 6 começa em 15 de fevereiro de 2027. As inscrições abrem em breve!' : 'O período de inscrições foi encerrado.'}
                     </p>
                   </CardContent>
                 </Card>

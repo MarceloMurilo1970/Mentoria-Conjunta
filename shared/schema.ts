@@ -22,7 +22,7 @@ export interface BatchPricingItem {
 
 export const turmaConfigs = pgTable("turma_configs", {
   id: serial("id").primaryKey(),
-  turmaId: text("turma_id").notNull().unique(),    // "turma_3", "turma_4", …
+  turmaId: text("turma_id").notNull().unique(),    // "turma_3", "turma_4", "turma_5", "turma_6", …
   name: text("name").notNull(),
   active: boolean("active").notNull().default(true),
   taxRate: real("tax_rate").notNull().default(0.1175),           // imposto sobre bruto
@@ -236,7 +236,7 @@ export const insertRegistrationSchema = createInsertSchema(registrations).omit({
   paymentMethod: z.enum(["pix", "installments", "installments10"], {
     required_error: "Selecione uma forma de pagamento",
   }),
-  turma: z.enum(["turma_3", "turma_4", "turma_5"], {
+  turma: z.enum(["turma_3", "turma_4", "turma_5", "turma_6"], {
     required_error: "Selecione a turma desejada",
   }),
 });
@@ -259,7 +259,7 @@ export const insertManualRegistrationSchema = createInsertSchema(registrations).
   totalAmount: z.number().min(0, "Valor total deve ser positivo"),
   paidAmount: z.number().min(0, "Valor pago deve ser positivo"),
   observations: z.string().optional().nullable(),
-  turma: z.enum(["turma_2", "turma_3", "turma_4", "turma_5"]).default("turma_5"),
+  turma: z.enum(["turma_2", "turma_3", "turma_4", "turma_5", "turma_6"]).default("turma_6"),
   leadId: z.string().optional().nullable(),
 });
 

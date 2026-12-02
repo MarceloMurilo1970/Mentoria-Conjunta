@@ -24,8 +24,8 @@ interface TimeLeft {
 
 const FALLBACK_PRICES: PriceInfo = {
   pixPrice: 10756.65,
-  installmentPrice: 2390,
-  installmentTotal: 11950,
+  installmentPrice: 2389.61,
+  installmentTotal: 11948.07,
   installment10Price: 1297,
   installment10Total: 12970,
   batchName: "Inscrição",
@@ -33,13 +33,13 @@ const FALLBACK_PRICES: PriceInfo = {
   paymentLink10: "https://link.infinitepay.io/mentoria-mm/VC1DLUEtSQ-Z62S8A2tl5-12970,00",
 };
 
-// Turma 5 encerrada. Site em modo "em breve — nova turma em 2027".
-// Para reabrir inscrições: coloque REGISTRATION_CLOSED = false e ajuste as datas.
-const REGISTRATION_CLOSED = true;
+// Turma 6 (segundas-feiras, início 15/02/2027): inscrições abertas.
+// Para fechar inscrições (modo "em breve"): coloque REGISTRATION_CLOSED = true.
+const REGISTRATION_CLOSED = false;
 
-const REGISTRATION_START = new Date("2027-02-01T00:00:00-03:00"); // próxima turma (2027)
-const REGISTRATION_END = new Date("2027-04-30T23:59:59-03:00");
-const MENTORIA_START = new Date("2027-02-01T19:00:00-03:00");
+const REGISTRATION_START = new Date("2026-10-01T00:00:00-03:00");
+const REGISTRATION_END = new Date("2027-02-15T19:00:00-03:00");
+const MENTORIA_START = new Date("2027-02-15T19:00:00-03:00");
 
 export function isBatchesOpen(currentDate: Date = new Date()): boolean {
   if (REGISTRATION_CLOSED) return false;
@@ -51,7 +51,7 @@ export function isBatchesComingSoon(currentDate: Date = new Date()): boolean {
   return currentDate < REGISTRATION_START;
 }
 
-export function useBatchPrices(turmaId = "turma_3"): PriceInfo {
+export function useBatchPrices(turmaId = "turma_6"): PriceInfo {
   const { data: configs = [] } = useQuery<any[]>({ queryKey: ["/api/turma-configs"] });
 
   const config = configs.find((c: any) => c.turmaId === turmaId);
@@ -69,9 +69,9 @@ export function useBatchPrices(turmaId = "turma_3"): PriceInfo {
 
   return {
     pixPrice: pixPlan?.totalAmount ?? FALLBACK_PRICES.pixPrice,
-    installmentPrice: c5Plan ? Math.round(c5Plan.totalAmount / c5Plan.installments) : FALLBACK_PRICES.installmentPrice,
+    installmentPrice: c5Plan ? Math.round((c5Plan.totalAmount / c5Plan.installments) * 100) / 100 : FALLBACK_PRICES.installmentPrice,
     installmentTotal: c5Plan?.totalAmount ?? FALLBACK_PRICES.installmentTotal,
-    installment10Price: c10Plan ? Math.round(c10Plan.totalAmount / c10Plan.installments) : FALLBACK_PRICES.installment10Price,
+    installment10Price: c10Plan ? Math.round((c10Plan.totalAmount / c10Plan.installments) * 100) / 100 : FALLBACK_PRICES.installment10Price,
     installment10Total: c10Plan?.totalAmount ?? FALLBACK_PRICES.installment10Total,
     batchName: lastBatch?.label ?? "Inscrição",
     paymentLink: c5Plan?.paymentLink || FALLBACK_PRICES.paymentLink,
@@ -149,7 +149,7 @@ interface BatchPricingProps {
   turmaId?: string;
 }
 
-export default function BatchPricing({ currentDate = new Date(), turmaId = "turma_3" }: BatchPricingProps) {
+export default function BatchPricing({ currentDate = new Date(), turmaId = "turma_6" }: BatchPricingProps) {
   const prices = useBatchPrices(turmaId);
   const isOpen = isBatchesOpen(currentDate);
   const comingSoon = isBatchesComingSoon(currentDate);
@@ -161,7 +161,7 @@ export default function BatchPricing({ currentDate = new Date(), turmaId = "turm
           <CalendarClock className="w-10 h-10 text-primary mx-auto mb-4" />
           <p className="text-lg font-semibold text-foreground mb-1">Inscrições em breve!</p>
           <p className="text-sm text-muted-foreground">
-            As inscrições para a próxima turma serão abertas em 2027. Em breve, mais novidades.
+            As inscrições da Turma 6 abrem em breve.
           </p>
         </CardContent>
       </Card>
@@ -175,7 +175,7 @@ export default function BatchPricing({ currentDate = new Date(), turmaId = "turm
           <CheckCircle className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
           <p className="text-lg font-semibold text-foreground">Inscrições encerradas</p>
           <p className="text-sm text-muted-foreground mt-2">
-            As inscrições para a Turma 3 foram encerradas.
+            As inscrições para a Turma 6 foram encerradas.
           </p>
         </CardContent>
       </Card>
@@ -189,7 +189,7 @@ export default function BatchPricing({ currentDate = new Date(), turmaId = "turm
           Investimento na Sua Carreira
         </h3>
         <p className="text-muted-foreground">
-          Turma 5 — Quartas-feiras • Inscrições abertas! Garanta a sua vaga
+          Turma 6 — Segundas-feiras • Inscrições abertas! Garanta a sua vaga
         </p>
       </div>
 
@@ -270,7 +270,7 @@ export default function BatchPricing({ currentDate = new Date(), turmaId = "turm
               <Clock className="w-5 h-5 text-primary" />
               <div>
                 <p className="font-semibold text-foreground">Início da Mentoria</p>
-                <p className="text-sm text-muted-foreground">14 de outubro de 2026 às 19h</p>
+                <p className="text-sm text-muted-foreground">15 de fevereiro de 2027 às 19h</p>
               </div>
             </div>
             <CountdownDisplay targetDate={MENTORIA_START} label="Começa em:" />

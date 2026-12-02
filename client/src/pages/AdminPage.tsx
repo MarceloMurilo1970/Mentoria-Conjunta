@@ -809,7 +809,7 @@ function calculateCommissions(reg: Registration, batchConfig: typeof BATCH_CONFI
   }
 
   // Turmas 3, 4 & 5: use FIXED values from the official spreadsheet (not percentage calc)
-  const isT34 = reg.turma === 'turma_3' || reg.turma === 'turma_4' || reg.turma === 'turma_5';
+  const isT34 = reg.turma === 'turma_3' || reg.turma === 'turma_4' || reg.turma === 'turma_5' || reg.turma === 'turma_6';
   if (isT34) {
     const method = isPix ? 'pix' : (is10x ? 'installments10' : 'installments');
     const taxes = FIXED_T34.taxes[method];
@@ -908,10 +908,10 @@ function MentorshipRegistrationsSection() {
   const [taxRateInput, setTaxRateInput] = useState((getSavedTaxRate() * 100).toFixed(2));
 
   // Turma filter for entire page (single filter)
-  const [turmaFilter, setTurmaFilter] = useState<'todas' | 'turma_2' | 'turma_3' | 'turma_4' | 'turma_5'>('todas');
+  const [turmaFilter, setTurmaFilter] = useState<'todas' | 'turma_2' | 'turma_3' | 'turma_4' | 'turma_5' | 'turma_6'>('todas');
   const dreTurmaFilter = turmaFilter; // Same filter for DRE section
   const setDreTurmaFilter = setTurmaFilter;
-  const [manualRegTurma, setManualRegTurma] = useState<'turma_2' | 'turma_3' | 'turma_4' | 'turma_5'>('turma_5');
+  const [manualRegTurma, setManualRegTurma] = useState<'turma_2' | 'turma_3' | 'turma_4' | 'turma_5' | 'turma_6'>('turma_6');
   
   // Dynamically computed BATCH_CONFIG based on current tax rate
   const currentBatchConfig = getBatchConfig(taxRate);
@@ -1282,7 +1282,7 @@ function MentorshipRegistrationsSection() {
       totalAmount: number;
       paidAmount: number;
       observations?: string;
-      turma: 'turma_2' | 'turma_3' | 'turma_4' | 'turma_5';
+      turma: 'turma_2' | 'turma_3' | 'turma_4' | 'turma_5' | 'turma_6';
     }) => {
       // Include signed auth token for fallback authentication in production
       const authToken = localStorage.getItem('crm_auth_token');
@@ -1320,7 +1320,7 @@ function MentorshipRegistrationsSection() {
     setManualRegTotalAmount('10756.65');
     setManualRegPaidAmount('0');
     setManualRegObservations('');
-    setManualRegTurma('turma_5');
+    setManualRegTurma('turma_6');
   };
 
   const handleManualRegistration = () => {
@@ -1520,7 +1520,7 @@ Valor: R$ ${batchConfig.pixPrice.toLocaleString('pt-BR', { minimumFractionDigits
 Chave PIX (CNPJ): 66.142.918/0001-83
 Beneficiário: Mentoria MM Treinamentos Ltda
 
-Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 5 (Outubro a Dezembro 2026).
+Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 6 (Fevereiro a Abril 2027).
 
 Qualquer dúvida, estamos à disposição!`;
     } else if (reg.paymentMethod === 'installments10') {
@@ -1536,7 +1536,7 @@ Total: R$ ${total10.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}${link
 
 Link de pagamento: ${link10}` : ''}
 
-Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 5 (Outubro a Dezembro 2026).
+Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 6 (Fevereiro a Abril 2027).
 
 Qualquer dúvida, estamos à disposição!`;
     } else {
@@ -1549,7 +1549,7 @@ Total: R$ ${batchConfig.installmentTotal.toLocaleString('pt-BR', { minimumFracti
 
 Link de pagamento: ${batchConfig.paymentLink}
 
-Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 5 (Outubro a Dezembro 2026).
+Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 6 (Fevereiro a Abril 2027).
 
 Qualquer dúvida, estamos à disposição!`;
     }
@@ -1887,6 +1887,7 @@ Qualquer dúvida, estamos à disposição!`;
           ['turma_3', 'Turma 3 — Seg'],
           ['turma_4', 'Turma 4 — Qua'],
           ['turma_5', 'Turma 5 — Qua'],
+          ['turma_6', 'Turma 6 — Seg'],
         ] as const).map(([val, label]) => {
           const count = val === 'todas'
             ? (registrations?.length || 0)
@@ -2068,7 +2069,7 @@ Qualquer dúvida, estamos à disposição!`;
               {/* Turma filter for DRE */}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-gray-600">Filtrar por turma:</span>
-                {([['todas', 'Todas'], ['turma_2', 'Turma 2'], ['turma_3', 'T3 Seg'], ['turma_4', 'T4 Qua'], ['turma_5', 'T5 Qua']] as const).map(([val, label]) => (
+                {([['todas', 'Todas'], ['turma_2', 'Turma 2'], ['turma_3', 'T3 Seg'], ['turma_4', 'T4 Qua'], ['turma_5', 'T5 Qua'], ['turma_6', 'T6 Seg']] as const).map(([val, label]) => (
                   <Button key={val} size="sm" variant={dreTurmaFilter === val ? 'default' : 'outline'} onClick={() => setDreTurmaFilter(val)} className="h-7 text-xs border-gray-300">
                     {label}
                   </Button>
@@ -3039,12 +3040,13 @@ Qualquer dúvida, estamos à disposição!`;
               </div>
               <div className="sm:col-span-2">
                 <Label className="text-gray-700">Turma *</Label>
-                <Select value={manualRegTurma} onValueChange={(v: 'turma_2' | 'turma_3' | 'turma_4' | 'turma_5') => setManualRegTurma(v)}>
+                <Select value={manualRegTurma} onValueChange={(v: 'turma_2' | 'turma_3' | 'turma_4' | 'turma_5' | 'turma_6') => setManualRegTurma(v)}>
                   <SelectTrigger className="mt-1 bg-white border-gray-300" data-testid="select-manual-turma">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
-                    <SelectItem value="turma_5">Turma 5 — Quartas-feiras</SelectItem>
+                    <SelectItem value="turma_6">Turma 6 — Segundas-feiras</SelectItem>
+                    <SelectItem value="turma_5">Turma 5 — Quartas-feiras (encerrada)</SelectItem>
                     <SelectItem value="turma_4">Turma 4 — Quartas-feiras (encerrada)</SelectItem>
                     <SelectItem value="turma_3">Turma 3 — Segundas-feiras (encerrada)</SelectItem>
                     <SelectItem value="turma_2">Turma 2 (legado)</SelectItem>
@@ -3136,10 +3138,11 @@ Qualquer dúvida, estamos à disposição!`;
                 : turmaFilter === 'turma_3' ? 'Turma 3'
                 : turmaFilter === 'turma_4' ? 'Turma 4'
                 : turmaFilter === 'turma_5' ? 'Turma 5'
+                : turmaFilter === 'turma_6' ? 'Turma 6'
                 : 'Todas as turmas'}
             </CardTitle>
             <CardDescription className="text-gray-600">
-              Outubro a Dezembro 2026 · Marcelo Murilo & Hamilton Felix
+              {turmaFilter === 'turma_6' ? 'Fevereiro a Abril 2027' : 'Outubro a Dezembro 2026'} · Marcelo Murilo & Hamilton Felix
             </CardDescription>
           </div>
           <Button 
@@ -3164,8 +3167,8 @@ Qualquer dúvida, estamos à disposição!`;
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="text-gray-400 text-sm font-mono w-6">{index + 1}</span>
                       <span className="text-gray-900 font-medium flex-1 min-w-[150px]">{reg.name}</span>
-                      <Badge className={`text-xs shrink-0 ${reg.turma === 'turma_3' ? 'bg-green-700' : reg.turma === 'turma_4' ? 'bg-teal-700' : reg.turma === 'turma_5' ? 'bg-cyan-700' : 'bg-slate-500'}`}>
-                        {reg.turma === 'turma_3' ? 'T3 Seg' : reg.turma === 'turma_4' ? 'T4 Qua' : reg.turma === 'turma_5' ? 'T5 Qua' : 'T2'}
+                      <Badge className={`text-xs shrink-0 ${reg.turma === 'turma_3' ? 'bg-green-700' : reg.turma === 'turma_4' ? 'bg-teal-700' : reg.turma === 'turma_5' ? 'bg-cyan-700' : reg.turma === 'turma_6' ? 'bg-indigo-700' : 'bg-slate-500'}`}>
+                        {reg.turma === 'turma_3' ? 'T3 Seg' : reg.turma === 'turma_4' ? 'T4 Qua' : reg.turma === 'turma_5' ? 'T5 Qua' : reg.turma === 'turma_6' ? 'T6 Seg' : 'T2'}
                       </Badge>
                       {editingBatchId === reg.id ? (
                         <div className="flex items-center gap-1">
@@ -5939,7 +5942,7 @@ function TurmaValueTables({ turmaConfigsList }: { turmaConfigsList: TurmaConfig[
   const r2 = (v: number) => Math.round(v * 100) / 100;
 
   // Fixed spreadsheet values for turmas 3/4/5
-  const isFixed = (turmaId: string) => turmaId === 'turma_3' || turmaId === 'turma_4' || turmaId === 'turma_5';
+  const isFixed = (turmaId: string) => turmaId === 'turma_3' || turmaId === 'turma_4' || turmaId === 'turma_5' || turmaId === 'turma_6';
   const FIXED = {
     netAfterTax: 9492.74, vendorComm: 2174.04, mmComm: 4879.38, hfComm: 2439.33,
     taxes: { pix: 1263.91, installments: 1403.90, installments10: 1523.98 } as Record<string, number>,
@@ -5950,7 +5953,7 @@ function TurmaValueTables({ turmaConfigsList }: { turmaConfigsList: TurmaConfig[
     return <p className="text-sm text-gray-500 py-4">Nenhuma configuração de turma encontrada. Reinicie o servidor para gerar as configurações.</p>;
   }
 
-  // Sort: active turmas first, then by turmaId desc (turma_5, 4, 3, 2...)
+  // Sort: active turmas first, then by turmaId desc (turma_6, 5, 4, 3, 2...)
   const sorted = [...turmaConfigsList].sort((a, b) => {
     if (a.active !== b.active) return a.active ? -1 : 1;
     return b.turmaId.localeCompare(a.turmaId);

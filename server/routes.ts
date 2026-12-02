@@ -2,8 +2,10 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
-import { storage } from "./storage";
-import { insertRegistrationSchema, insertVendorSchema, insertLeadActivitySchema, insertLeadFollowUpSchema, type User, type Registration } from "@shared/schema";
+import { storage, CouponError } from "./storage";
+import type { BatchPricingItem } from "@shared/schema";
+import { applyDiscount, installmentValue, evaluateCoupon, normalizeCouponCode, COUPON_INVALID_MESSAGE } from "@shared/coupon";
+import { insertRegistrationSchema, couponCreateSchema, couponUpdateSchema, insertVendorSchema, insertLeadActivitySchema, insertLeadFollowUpSchema, type User, type Registration } from "@shared/schema";
 import { sendRegistrationEmail, sendRegistrationListEmail, sendRegistrationNotificationEmail, sendTestEmail, sendPaidConfirmationEmail, sendPartialPaymentEmail, sendPendingPaymentEmail } from "./email";
 import { addEventRegistration, getAllEventRegistrations, type EventRegistration, fetchSurveyResponses, calculateLeadScore } from "./googleSheets";
 import { emitNF, emitNFPartial, reemitNF, cancelNF, getNFStatus } from "./nf";
@@ -102,6 +104,39 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   }
   
   return res.status(401).json({ error: "Não autenticado" });
+}
+
+// ---- Coupons: server-side pricing and rate limit ----
+const COUPON_PLAN_IDS = ["pix", "installments", "installments10"] as const;
+
+// The client never sends a price: the list price always comes from turma_configs (last batch).
+async function getListPrice(turmaId: string, paymentMethod: string): Promise<number | null> {
+  const config = await storage.getTurmaConfig(turmaId);
+  const batches = config?.batches as BatchPricingItem[] | undefined;
+  if (!batches || !Array.isArray(batches) || batches.length === 0) return null;
+  const plan = batches[batches.length - 1].plans.find((p) => p.id === paymentMethod);
+  return plan ? plan.totalAmount : null;
+}
+
+// In-memory limiter: 10 coupon attempts per IP per 10 minutes.
+const COUPON_RATE_WINDOW_MS = 10 * 60 * 1000;
+const COUPON_RATE_MAX = 10;
+const couponAttempts = new Map<string, number[]>();
+function couponRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const recent = (couponAttempts.get(ip) || []).filter((t) => now - t < COUPON_RATE_WINDOW_MS);
+  if (recent.length >= COUPON_RATE_MAX) {
+    couponAttempts.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  couponAttempts.set(ip, recent);
+  if (couponAttempts.size > 5000) {
+    couponAttempts.forEach((times, key) => {
+      if (times.every((t) => now - t >= COUPON_RATE_WINDOW_MS)) couponAttempts.delete(key);
+    });
+  }
+  return false;
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -589,7 +624,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const registration = await storage.createRegistration(validatedData);
+      const { couponCode: rawCouponCode, ...registrationData } = validatedData;
+      const couponCode = rawCouponCode ? normalizeCouponCode(rawCouponCode) : "";
+      let registration;
+      let couponInfo: { code: string; finalAmount: number; discountAmount: number; paymentLink: string | null } | undefined;
+      if (couponCode) {
+        if (couponRateLimited(req.ip || "unknown")) {
+          return res.status(429).json({ error: "Muitas tentativas. Tente novamente em alguns minutos.", field: "couponCode" });
+        }
+        const turmaId = registrationData.turma || "turma_6";
+        try {
+          const created = await storage.createRegistrationWithCoupon(couponCode, turmaId, new Date(), async (coupon) => {
+            const listPrice = await getListPrice(turmaId, registrationData.paymentMethod);
+            if (listPrice === null) throw new CouponError("COUPON_INVALID");
+            const priced = applyDiscount(listPrice, coupon.discountPercent);
+            return { ...registrationData, couponCode: coupon.code, discountAmount: priced.discount, finalAmount: priced.final };
+          });
+          registration = created.registration;
+          const customLink = registrationData.paymentMethod === "installments10"
+            ? created.coupon.card10PaymentLink
+            : registrationData.paymentMethod === "installments"
+            ? created.coupon.card5PaymentLink
+            : null;
+          couponInfo = {
+            code: created.coupon.code,
+            finalAmount: registration.finalAmount as number,
+            discountAmount: registration.discountAmount as number,
+            paymentLink: customLink || null,
+          };
+        } catch (couponError) {
+          if (couponError instanceof CouponError) {
+            return res.status(400).json({ error: COUPON_INVALID_MESSAGE, field: "couponCode" });
+          }
+          throw couponError;
+        }
+      } else {
+        registration = await storage.createRegistration(registrationData);
+      }
 
       // Try to find and convert matching lead by phone
       try {
@@ -609,7 +680,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           registration.name,
           registration.paymentMethod as "pix" | "installments" | "installments10",
           registration.turma,
-          registration.observations
+          registration.observations,
+          couponInfo
         );
       } catch (emailError) {
         console.error("Error sending email:", emailError);
@@ -631,6 +703,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           email: registration.email,
           phone: registration.phone,
           paymentMethod: registration.paymentMethod,
+          couponCode: registration.couponCode,
+          finalAmount: registration.finalAmount,
+          discountAmount: registration.discountAmount,
         });
       } catch (notificationError) {
         console.error("Error sending notification email:", notificationError);
@@ -652,7 +727,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
           id: registration.id,
           name: registration.name,
           email: registration.email,
-          paymentMethod: registration.paymentMethod
+          paymentMethod: registration.paymentMethod,
+          ...(couponInfo ? {
+            couponCode: couponInfo.code,
+            discountAmount: couponInfo.discountAmount,
+            finalAmount: couponInfo.finalAmount,
+            // Only the coupon's own link is ever returned; the fixed InfinitePay links charge full price.
+            ...(registration.paymentMethod === "installments" && couponInfo.paymentLink ? { paymentLink: couponInfo.paymentLink } : {}),
+            ...(registration.paymentMethod === "installments10" && couponInfo.paymentLink ? { paymentLink10: couponInfo.paymentLink } : {}),
+          } : {}),
         }
       });
     } catch (error: any) {
@@ -865,8 +948,108 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Ensure schema columns exist, then seed on startup
   storage.ensureSchemaColumns()
     .then(() => storage.seedTurmaConfigsIfEmpty())
+    .then(() => storage.seedDefaultCoupons())
     .catch(e => console.error("[seed] turma_configs error:", e));
 
+  // ---- Coupons API ----
+  const couponValidateSchema = z.object({
+    code: z.string().min(1).max(64),
+    turma: z.string().min(1).max(32),
+  });
+  app.post("/api/coupons/validate", async (req, res) => {
+    const invalid = () => res.status(404).json({ valid: false, error: COUPON_INVALID_MESSAGE });
+    try {
+      if (couponRateLimited(req.ip || "unknown")) {
+        return res.status(429).json({ valid: false, error: "Muitas tentativas. Tente novamente em alguns minutos." });
+      }
+      const parsed = couponValidateSchema.safeParse(req.body);
+      if (!parsed.success) return invalid();
+      const code = normalizeCouponCode(parsed.data.code);
+      const coupon = await storage.getCouponByCode(code);
+      if (!coupon) return invalid();
+      const usesCount = await storage.getCouponUsesCount(code);
+      const result = evaluateCoupon(coupon, { turma: parsed.data.turma, now: new Date(), usesCount });
+      if (!result.ok) return invalid();
+      const prices: Record<string, any> = {};
+      for (const method of COUPON_PLAN_IDS) {
+        const list = await getListPrice(parsed.data.turma, method);
+        if (list === null) return invalid();
+        const priced = applyDiscount(list, coupon.discountPercent);
+        prices[method] = method === "pix"
+          ? priced
+          : { ...priced, installmentValue: installmentValue(priced.final, method === "installments" ? 5 : 10) };
+      }
+      res.json({
+        valid: true,
+        code: coupon.code,
+        percent: coupon.discountPercent,
+        prices,
+        hasCustomLinks: !!(coupon.card5PaymentLink || coupon.card10PaymentLink),
+      });
+    } catch (error) {
+      console.error("Error validating coupon:", error);
+      res.status(500).json({ valid: false, error: "Erro ao validar cupom" });
+    }
+  });
+  app.get("/api/coupons", requireAdmin, async (_req, res) => {
+    try {
+      res.json(await storage.listCoupons());
+    } catch (error) {
+      console.error("Error listing coupons:", error);
+      res.status(500).json({ error: "Erro ao buscar cupons" });
+    }
+  });
+  app.post("/api/coupons", requireAdmin, async (req, res) => {
+    try {
+      const data = couponCreateSchema.parse(req.body);
+      const created = await storage.createCoupon(data as any);
+      res.status(201).json(created);
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ error: "Dados inválidos", details: error.errors });
+      }
+      if (error.code === '23505') {
+        return res.status(409).json({ error: "Já existe um cupom com este código" });
+      }
+      console.error("Error creating coupon:", error);
+      res.status(500).json({ error: "Erro ao criar cupom" });
+    }
+  });
+  app.patch("/api/coupons/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isInteger(id)) return res.status(400).json({ error: "ID inválido" });
+      const patch = couponUpdateSchema.parse(req.body);
+      if (patch.discountPercent !== undefined) {
+        const existing = (await storage.listCoupons()).find((c) => c.id === id);
+        if (!existing) return res.status(404).json({ error: "Cupom não encontrado" });
+        if (existing.usesCount > 0 && patch.discountPercent !== existing.discountPercent) {
+          return res.status(400).json({ error: "O percentual não pode ser alterado depois que o cupom foi usado. Crie um novo cupom." });
+        }
+      }
+      const updated = await storage.updateCoupon(id, patch as any);
+      if (!updated) return res.status(404).json({ error: "Cupom não encontrado" });
+      res.json(updated);
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ error: "Dados inválidos", details: error.errors });
+      }
+      console.error("Error updating coupon:", error);
+      res.status(500).json({ error: "Erro ao atualizar cupom" });
+    }
+  });
+  app.get("/api/coupons/:id/uses", requireAdmin, async (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isInteger(id)) return res.status(400).json({ error: "ID inválido" });
+      const coupon = (await storage.listCoupons()).find((c) => c.id === id);
+      if (!coupon) return res.status(404).json({ error: "Cupom não encontrado" });
+      res.json(await storage.getCouponUses(coupon.code));
+    } catch (error) {
+      console.error("Error fetching coupon uses:", error);
+      res.status(500).json({ error: "Erro ao buscar usos do cupom" });
+    }
+  });
   app.get("/api/turma-configs", async (_req, res) => {
     try {
       const configs = await storage.getTurmaConfigs();

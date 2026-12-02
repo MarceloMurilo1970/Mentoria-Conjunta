@@ -216,6 +216,9 @@ export const registrations = pgTable("registrations", {
   nfPdfUrl: text("nf_pdf_url"),
   nfEmittedAt: timestamp("nf_emitted_at"),
   nfNumber: text("nf_number"),
+  couponCode: text("coupon_code"),
+  discountAmount: real("discount_amount"), // reais (centavos); null when no coupon
+  finalAmount: real("final_amount"), // reais (centavos); null when no coupon
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -227,7 +230,11 @@ export const insertRegistrationSchema = createInsertSchema(registrations).omit({
   paidAmount: true,
   totalAmount: true,
   remainingPaymentDate: true,
+  couponCode: true,
+  discountAmount: true,
+  finalAmount: true,
 }).extend({
+  couponCode: z.string().trim().max(32).optional(),
   name: z.string().min(3, "Nome deve ter pelo menos 3 caracteres"),
   email: z.string().email("Email inválido"),
   phone: z.string().min(10, "Telefone deve ter pelo menos 10 dígitos"),
@@ -242,6 +249,10 @@ export const insertRegistrationSchema = createInsertSchema(registrations).omit({
 });
 
 export type InsertRegistration = z.infer<typeof insertRegistrationSchema>;
+export type InsertRegistrationWithCoupon = InsertRegistration & {
+  discountAmount?: number;
+  finalAmount?: number;
+};
 export type Registration = typeof registrations.$inferSelect;
 
 // Manual registration schema for vendors (includes payment fields)
@@ -355,3 +366,53 @@ export const session = pgTable("session", {
   sess: jsonb("sess").notNull(),
   expire: timestamp("expire", { precision: 6 }).notNull(),
 });
+
+// ------ Coupons ------
+export const coupons = pgTable("coupons", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull().unique(), // stored UPPERCASE
+  description: text("description"),
+  discountPercent: integer("discount_percent").notNull().default(10),
+  turmaId: text("turma_id"), // null = any turma
+  active: boolean("active").notNull().default(true),
+  maxUses: integer("max_uses"), // null = unlimited
+  validFrom: timestamp("valid_from"),
+  validUntil: timestamp("valid_until"),
+  card5PaymentLink: text("card_5_payment_link"), // optional link already generated at the discounted value
+  card10PaymentLink: text("card_10_payment_link"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+const couponCodeSchema = z
+  .string()
+  .transform((v) => v.trim().toUpperCase())
+  .pipe(z.string().regex(/^[A-Z0-9_-]{3,32}$/, "Código deve ter 3 a 32 caracteres (A-Z, 0-9, _ ou -)"));
+const optionalDate = z.preprocess(
+  (v) => (v === "" || v === undefined ? undefined : v),
+  z.coerce.date().nullable().optional(),
+);
+const optionalLink = z.string().trim().max(500).nullable().optional();
+export const couponCreateSchema = z.object({
+  code: couponCodeSchema,
+  description: z.string().trim().max(200).nullable().optional(),
+  discountPercent: z.number().int().min(1).max(100).default(10),
+  turmaId: z.string().trim().min(1).nullable().optional(),
+  active: z.boolean().default(true),
+  maxUses: z.number().int().min(1).nullable().optional(),
+  validFrom: optionalDate,
+  validUntil: optionalDate,
+  card5PaymentLink: optionalLink,
+  card10PaymentLink: optionalLink,
+});
+export const couponUpdateSchema = z.object({
+  description: z.string().trim().max(200).nullable().optional(),
+  discountPercent: z.number().int().min(1).max(100).optional(),
+  active: z.boolean().optional(),
+  maxUses: z.number().int().min(1).nullable().optional(),
+  validFrom: optionalDate,
+  validUntil: optionalDate,
+  card5PaymentLink: optionalLink,
+  card10PaymentLink: optionalLink,
+});
+export const insertCouponSchema = couponCreateSchema;
+export type InsertCoupon = z.infer<typeof couponCreateSchema>;
+export type Coupon = typeof coupons.$inferSelect;

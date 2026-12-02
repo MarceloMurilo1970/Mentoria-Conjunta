@@ -1,5 +1,6 @@
 import { 
-  type Registration, type InsertRegistration, registrations, 
+  type Registration, type InsertRegistration, type InsertRegistrationWithCoupon, registrations, 
+  type Coupon, type InsertCoupon, coupons,
   type PageView, type InsertPageView, pageViews,
   type Vendor, type InsertVendor, vendors,
   type Lead, type InsertLead, leads,
@@ -13,6 +14,28 @@ import {
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, sql, gte, isNull, and, or, ilike } from "drizzle-orm";
+import { evaluateCoupon, normalizeCouponCode } from "@shared/coupon";
+
+export type CouponErrorCode = "COUPON_INVALID" | "COUPON_EXHAUSTED";
+export class CouponError extends Error {
+  constructor(public code: CouponErrorCode) {
+    super(code);
+    this.name = "CouponError";
+  }
+}
+export interface CouponWithUses extends Coupon {
+  usesCount: number;
+}
+export interface CouponUse {
+  id: string;
+  name: string;
+  email: string;
+  turma: string;
+  paymentMethod: string;
+  discountAmount: number | null;
+  finalAmount: number | null;
+  createdAt: Date;
+}
 
 export interface PaymentUpdate {
   paymentStatus: 'pendente' | 'pago' | 'parcial';
@@ -80,7 +103,22 @@ export interface IStorage {
   getRegistration(id: string): Promise<Registration | undefined>;
   getRegistrationByEmail(email: string): Promise<Registration | undefined>;
   getAllRegistrations(): Promise<Registration[]>;
-  createRegistration(registration: InsertRegistration): Promise<Registration>;
+  createRegistration(registration: InsertRegistrationWithCoupon): Promise<Registration>;
+  createRegistrationWithCoupon(
+    code: string,
+    turmaId: string,
+    now: Date,
+    build: (coupon: Coupon) => Promise<InsertRegistrationWithCoupon> | InsertRegistrationWithCoupon,
+  ): Promise<{ registration: Registration; coupon: Coupon }>;
+  // Coupons
+  getCouponByCode(code: string): Promise<Coupon | undefined>;
+  listCoupons(): Promise<CouponWithUses[]>;
+  createCoupon(data: InsertCoupon): Promise<Coupon>;
+  updateCoupon(id: number, patch: Partial<InsertCoupon>): Promise<Coupon | undefined>;
+  getCouponUses(code: string): Promise<CouponUse[]>;
+  getCouponUsesCount(code: string): Promise<number>;
+  redeemCoupon(code: string, turmaId: string, now: Date): Promise<Coupon>;
+  seedDefaultCoupons(): Promise<void>;
   createManualRegistration(data: ManualRegistrationData): Promise<Registration>;
   deleteRegistration(id: string): Promise<boolean>;
   updatePaymentReceived(id: string, received: boolean): Promise<Registration | undefined>;
@@ -117,9 +155,89 @@ export class DbStorage implements IStorage {
     return await db.select().from(registrations).orderBy(desc(registrations.createdAt));
   }
 
-  async createRegistration(insertRegistration: InsertRegistration): Promise<Registration> {
+  async createRegistration(insertRegistration: InsertRegistrationWithCoupon): Promise<Registration> {
     const result = await db.insert(registrations).values(insertRegistration).returning();
     return result[0];
+  }
+  // Locks the coupon row, re-checks every rule and the usage count, then lets the caller
+  // build the registration (with discount amounts) and inserts it in the same transaction.
+  async createRegistrationWithCoupon(
+    code: string,
+    turmaId: string,
+    now: Date,
+    build: (coupon: Coupon) => Promise<InsertRegistrationWithCoupon> | InsertRegistrationWithCoupon,
+  ): Promise<{ registration: Registration; coupon: Coupon }> {
+    return await db.transaction(async (tx) => {
+      const coupon = await this.lockAndCheckCoupon(tx, code, turmaId, now);
+      const data = await build(coupon);
+      const result = await tx.insert(registrations).values(data).returning();
+      return { registration: result[0], coupon };
+    });
+  }
+  private async lockAndCheckCoupon(tx: any, code: string, turmaId: string, now: Date): Promise<Coupon> {
+    const normalized = normalizeCouponCode(code);
+    const rows = await tx.select().from(coupons).where(eq(coupons.code, normalized)).limit(1).for("update");
+    const coupon: Coupon | undefined = rows[0];
+    if (!coupon) throw new CouponError("COUPON_INVALID");
+    const countRows = await tx.select({ n: sql<number>`count(*)::int` }).from(registrations).where(eq(registrations.couponCode, normalized));
+    const usesCount = Number(countRows[0]?.n ?? 0);
+    const result = evaluateCoupon(coupon, { turma: turmaId, now, usesCount });
+    if (!result.ok) throw new CouponError(result.reason === "exhausted" ? "COUPON_EXHAUSTED" : "COUPON_INVALID");
+    return coupon;
+  }
+  async redeemCoupon(code: string, turmaId: string, now: Date): Promise<Coupon> {
+    return await db.transaction(async (tx) => this.lockAndCheckCoupon(tx, code, turmaId, now));
+  }
+  async getCouponByCode(code: string): Promise<Coupon | undefined> {
+    const rows = await db.select().from(coupons).where(eq(coupons.code, normalizeCouponCode(code))).limit(1);
+    return rows[0];
+  }
+  async getCouponUsesCount(code: string): Promise<number> {
+    const rows = await db.select({ n: sql<number>`count(*)::int` }).from(registrations).where(eq(registrations.couponCode, normalizeCouponCode(code)));
+    return Number(rows[0]?.n ?? 0);
+  }
+  async listCoupons(): Promise<CouponWithUses[]> {
+    const all = await db.select().from(coupons).orderBy(desc(coupons.createdAt));
+    const counts = await db
+      .select({ code: registrations.couponCode, n: sql<number>`count(*)::int` })
+      .from(registrations)
+      .where(sql`${registrations.couponCode} IS NOT NULL`)
+      .groupBy(registrations.couponCode);
+    const byCode = new Map(counts.map((c) => [c.code, Number(c.n)]));
+    return all.map((c) => ({ ...c, usesCount: byCode.get(c.code) ?? 0 }));
+  }
+  async createCoupon(data: InsertCoupon): Promise<Coupon> {
+    const result = await db.insert(coupons).values({ ...data, code: normalizeCouponCode(data.code) }).returning();
+    return result[0];
+  }
+  async updateCoupon(id: number, patch: Partial<InsertCoupon>): Promise<Coupon | undefined> {
+    const result = await db.update(coupons).set(patch as any).where(eq(coupons.id, id)).returning();
+    return result[0];
+  }
+  async getCouponUses(code: string): Promise<CouponUse[]> {
+    return await db
+      .select({
+        id: registrations.id,
+        name: registrations.name,
+        email: registrations.email,
+        turma: registrations.turma,
+        paymentMethod: registrations.paymentMethod,
+        discountAmount: registrations.discountAmount,
+        finalAmount: registrations.finalAmount,
+        createdAt: registrations.createdAt,
+      })
+      .from(registrations)
+      .where(eq(registrations.couponCode, normalizeCouponCode(code)))
+      .orderBy(desc(registrations.createdAt));
+  }
+  async seedDefaultCoupons(): Promise<void> {
+    // Idempotent: never overwrites admin edits to an existing coupon.
+    // valid_until = 2027-02-15 19:00 (-03:00) = 22:00 UTC (column is timestamp without tz, drizzle reads it as UTC).
+    await db.execute(sql`
+      INSERT INTO coupons (code, description, discount_percent, turma_id, active, max_uses, valid_from, valid_until)
+      VALUES ('MENTORIA10', 'Cupom de 10% — Turma 6', 10, 'turma_6', true, NULL, NULL, '2027-02-15 22:00:00')
+      ON CONFLICT (code) DO NOTHING
+    `);
   }
 
   async createManualRegistration(data: ManualRegistrationData): Promise<Registration> {
@@ -887,6 +1005,31 @@ export class DbStorage implements IStorage {
       await db.execute(sql`ALTER TABLE registrations ALTER COLUMN vendor_commission_paid TYPE real`);
     } catch (e) {
       console.error("[migrate] ensureSchemaColumns error:", e);
+    }
+    // Coupons (separate block so a failure here does not skip the statements above, and vice versa)
+    try {
+      await db.execute(sql`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS coupon_code TEXT`);
+      await db.execute(sql`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS discount_amount REAL`);
+      await db.execute(sql`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS final_amount REAL`);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS coupons (
+          id SERIAL PRIMARY KEY,
+          code TEXT NOT NULL UNIQUE,
+          description TEXT,
+          discount_percent INTEGER NOT NULL DEFAULT 10,
+          turma_id TEXT,
+          active BOOLEAN NOT NULL DEFAULT true,
+          max_uses INTEGER,
+          valid_from TIMESTAMP,
+          valid_until TIMESTAMP,
+          card_5_payment_link TEXT,
+          card_10_payment_link TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT now()
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS registrations_coupon_code_idx ON registrations (coupon_code)`);
+    } catch (e) {
+      console.error("[migrate] coupons migration error:", e);
     }
   }
 

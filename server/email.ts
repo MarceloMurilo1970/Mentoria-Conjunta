@@ -208,7 +208,8 @@ export async function sendRegistrationEmail(
   name: string,
   paymentMethod: "pix" | "installments" | "installments10",
   turma?: string,
-  observations?: string | null
+  observations?: string | null,
+  coupon?: { code: string; finalAmount: number; discountAmount: number; paymentLink?: string | null }
 ) {
   const mailerSend = getMailerSendClient();
   
@@ -249,6 +250,28 @@ export async function sendRegistrationEmail(
 
   const formatBRL = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  // With a coupon, show the discounted amount for the chosen method. The fixed InfinitePay links
+  // charge the full price, so they are only used when the coupon carries its own link.
+  let couponSection = "";
+  let couponCardNote = "";
+  if (coupon) {
+    if (paymentMethod === "pix") {
+      pixPrice = coupon.finalAmount;
+    } else if (paymentMethod === "installments10") {
+      installment10Total = coupon.finalAmount;
+      installment10Price = Math.round(coupon.finalAmount / 10 * 100) / 100;
+      paymentLink10 = coupon.paymentLink || "";
+    } else {
+      installmentTotal = coupon.finalAmount;
+      installmentPrice = Math.round(coupon.finalAmount / 5 * 100) / 100;
+      paymentLink = coupon.paymentLink || "";
+    }
+    couponSection = `<p style="background-color: #ecfdf5; padding: 12px 16px; border-radius: 8px; color: #065f46;"><strong>Cupom ${coupon.code} aplicado:</strong> -R$ ${formatBRL(coupon.discountAmount)}</p>`;
+    if (paymentMethod !== "pix" && !coupon.paymentLink) {
+      couponCardNote = `<p style="background-color: #fff3cd; padding: 12px 16px; border-radius: 8px; color: #856404;">Nossa equipe enviará o link de pagamento com o valor com desconto em até 1 dia útil.</p>`;
+    }
+  }
+
   const pixInstructions = `
     <h3>Instruções para Pagamento via PIX (${batchName})</h3>
     <p>Para confirmar sua inscrição, realize o pagamento via PIX:</p>
@@ -267,6 +290,7 @@ export async function sendRegistrationEmail(
       <strong>Link de pagamento:</strong><br/>
       <a href="${paymentLink}" style="color: #0070f3; word-break: break-all;">${paymentLink}</a>
     </p>` : ''}
+    ${couponCardNote}
     <p><strong>Importante:</strong> Após realizar o pagamento, responda este email anexando o comprovante para confirmarmos sua inscrição.</p>
   `;
 
@@ -277,6 +301,7 @@ export async function sendRegistrationEmail(
       <strong>Link de pagamento:</strong><br/>
       <a href="${paymentLink10}" style="color: #0070f3; word-break: break-all;">${paymentLink10}</a>
     </p>` : ''}
+    ${couponCardNote}
     <p><strong>Importante:</strong> Após realizar o pagamento, responda este email anexando o comprovante para confirmarmos sua inscrição.</p>
   `;
 
@@ -300,6 +325,7 @@ export async function sendRegistrationEmail(
       <p>Sua inscrição para a <strong>${turmaName}</strong> da Mentoria Conjunta de <strong>Marcelo Murilo e Hamilton Felix</strong> foi recebida com sucesso!</p>
       <p><strong>Período:</strong> ${turmaPeriod} — 12 sessões ao vivo</p>
       
+      ${couponSection}
       ${getPaymentInstructions()}
       ${observationsSection}
       
@@ -345,12 +371,20 @@ export async function sendRegistrationNotificationEmail(
     email: string;
     phone: string;
     paymentMethod: string;
+    couponCode?: string | null;
+    finalAmount?: number | null;
+    discountAmount?: number | null;
   }
 ) {
   const mailerSend = getMailerSendClient();
   const batchInfo = getCurrentBatchInfo();
 
-  const paymentInfo = registration.paymentMethod === 'pix' 
+  const couponFinal = registration.couponCode && registration.finalAmount != null
+    ? registration.finalAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : null;
+  const paymentInfo = couponFinal
+    ? (registration.paymentMethod === 'pix' ? `PIX à vista - R$ ${couponFinal}` : registration.paymentMethod === 'installments10' ? `Cartão 10x (Total com cupom: R$ ${couponFinal})` : `Cartão 5x (Total com cupom: R$ ${couponFinal})`)
+    : registration.paymentMethod === 'pix' 
     ? `PIX à vista - R$ ${formatPrice(batchInfo.pixPrice)},00`
     : registration.paymentMethod === 'installments10'
     ? `Cartão 10x R$ ${formatPrice(batchInfo.installment10Price)},00 (Total: R$ ${formatPrice(batchInfo.installment10Total)},00)`
@@ -362,6 +396,9 @@ export async function sendRegistrationNotificationEmail(
     ? `<p><strong>Link de Pagamento:</strong> <a href="${batchInfo.paymentLink10}">${batchInfo.paymentLink10}</a></p>`
     : `<p><strong>PIX (CNPJ):</strong> 66.142.918/0001-83 - Mentoria MM Treinamentos Ltda</p>`;
 
+  const couponInfo = registration.couponCode
+    ? `<p><strong>Cupom:</strong> ${registration.couponCode}${registration.discountAmount != null ? ` (-R$ ${registration.discountAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : ''}${registration.finalAmount != null ? ` — <strong>Valor final: R$ ${registration.finalAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>` : ''}</p>${registration.paymentMethod !== 'pix' ? '<p style="color: #b45309;"><strong>Atenção:</strong> o link de pagamento padrão cobra o valor cheio. Gerar link manual com o valor final (ou usar o link do cupom).</p>' : ''}`
+    : '';
   const htmlContent = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
       <h2 style="color: #0070f3;">Nova Inscrição Recebida!</h2>

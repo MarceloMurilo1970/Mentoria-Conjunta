@@ -374,6 +374,7 @@ export async function sendRegistrationNotificationEmail(
     couponCode?: string | null;
     finalAmount?: number | null;
     discountAmount?: number | null;
+    couponPaymentLink?: string | null;
   }
 ) {
   const mailerSend = getMailerSendClient();
@@ -390,14 +391,18 @@ export async function sendRegistrationNotificationEmail(
     ? `Cartão 10x R$ ${formatPrice(batchInfo.installment10Price)},00 (Total: R$ ${formatPrice(batchInfo.installment10Total)},00)`
     : `Cartão 5x R$ ${formatPrice(batchInfo.installmentPrice)},00 (Total: R$ ${formatPrice(batchInfo.installmentTotal)},00)`;
 
-  const paymentLinkInfo = registration.paymentMethod === 'installments'
+  const hasCardCoupon = !!registration.couponCode && registration.paymentMethod !== 'pix';
+  const paymentLinkInfo = hasCardCoupon
+    ? (registration.couponPaymentLink
+      ? `<p><strong>Link de Pagamento (cupom):</strong> <a href="${registration.couponPaymentLink}">${registration.couponPaymentLink}</a></p>`
+      : `<p><strong>Link de Pagamento:</strong> gerar manualmente no InfinitePay com o valor final do cupom.</p>`)
+    : registration.paymentMethod === 'installments'
     ? `<p><strong>Link de Pagamento:</strong> <a href="${batchInfo.paymentLink}">${batchInfo.paymentLink}</a></p>`
     : registration.paymentMethod === 'installments10'
     ? `<p><strong>Link de Pagamento:</strong> <a href="${batchInfo.paymentLink10}">${batchInfo.paymentLink10}</a></p>`
     : `<p><strong>PIX (CNPJ):</strong> 66.142.918/0001-83 - Mentoria MM Treinamentos Ltda</p>`;
-
   const couponInfo = registration.couponCode
-    ? `<p><strong>Cupom:</strong> ${registration.couponCode}${registration.discountAmount != null ? ` (-R$ ${registration.discountAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : ''}${registration.finalAmount != null ? ` — <strong>Valor final: R$ ${registration.finalAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>` : ''}</p>${registration.paymentMethod !== 'pix' ? '<p style="color: #b45309;"><strong>Atenção:</strong> o link de pagamento padrão cobra o valor cheio. Gerar link manual com o valor final (ou usar o link do cupom).</p>' : ''}`
+    ? `<p><strong>Cupom:</strong> ${registration.couponCode}${registration.discountAmount != null ? ` (-R$ ${registration.discountAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : ''}${registration.finalAmount != null ? ` — <strong>Valor final: R$ ${registration.finalAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>` : ''}</p>${hasCardCoupon && !registration.couponPaymentLink ? '<p style="color: #b45309;"><strong>Atenção:</strong> este cupom não tem link próprio e o link padrão cobra o valor cheio. Gerar link manual com o valor final.</p>' : ''}`
     : '';
   const htmlContent = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">

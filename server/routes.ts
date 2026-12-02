@@ -706,6 +706,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           couponCode: registration.couponCode,
           finalAmount: registration.finalAmount,
           discountAmount: registration.discountAmount,
+          couponPaymentLink: couponInfo?.paymentLink ?? null,
         });
       } catch (notificationError) {
         console.error("Error sending notification email:", notificationError);

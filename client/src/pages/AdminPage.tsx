@@ -20,6 +20,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import type { Registration, Lead, Vendor, LeadActivity, LeadFollowUp, TurmaConfig, BatchPricingItem, PaymentPlan } from "@shared/schema";
 import BatchPricing from "@/components/BatchPricing";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { FIXED_T34, couponCommissions, installmentValue } from "@shared/coupon";
 import UnifiedRepassesSection from "@/components/UnifiedRepassesSection";
 
 interface EventRegistration {
@@ -706,6 +707,20 @@ const BATCH_CONFIG = getBatchConfig(getSavedTaxRate());
 
 // Resolve the effective batch config for a registration, merging turma config rates.
 // Returns same shape as BATCH_CONFIG items so all existing call sites work unchanged.
+interface AdminCoupon {
+  id: number;
+  code: string;
+  description: string | null;
+  discountPercent: number;
+  turmaId: string | null;
+  active: boolean;
+  maxUses: number | null;
+  validFrom: string | null;
+  validUntil: string | null;
+  card5PaymentLink: string | null;
+  card10PaymentLink: string | null;
+  usesCount: number;
+}
 function resolveConfig(
   reg: Registration,
   turmaConfigsList: TurmaConfig[],
@@ -779,15 +794,15 @@ function resolveConfig(
 // Order: 1) Tax on gross, 2) Subtract tax + card fee, 3) Vendor 5% if exists, 4) Split MM 2/3, HF 1/3
 // Fixed repasse table for turmas 3 & 4 (per the official pricing spreadsheet).
 // Net after taxes is identical across payment methods; only gross/cardFee/taxes vary.
-const FIXED_T34 = {
-  netAfterTax: 9492.74,
-  vendorComm: 2174.04,
-  mmComm: 4879.38,
-  hfComm: 2439.33,
-  taxes: { pix: 1263.91, installments: 1403.90, installments10: 1523.98 },
-  cardFee: { pix: 0, installments: 1051.43, installments10: 1953.28 },
-};
+// FIXED_T34 lives in shared/coupon.ts so the coupon repasse can be tested.
 
+// Amount actually charged: the coupon's final amount when present, otherwise the list price by method.
+function effectiveTotal(reg: Registration, batchConfig: typeof BATCH_CONFIG[0]): number {
+  if (reg.finalAmount != null) return reg.finalAmount;
+  if (reg.paymentMethod === 'pix') return batchConfig.pixPrice;
+  if (reg.paymentMethod === 'installments10' && batchConfig.installment10Total) return batchConfig.installment10Total;
+  return batchConfig.installmentTotal;
+}
 function calculateCommissions(reg: Registration, batchConfig: typeof BATCH_CONFIG[0]) {
   const isPix = reg.paymentMethod === 'pix';
   const is10x = reg.paymentMethod === 'installments10';
@@ -812,6 +827,10 @@ function calculateCommissions(reg: Registration, batchConfig: typeof BATCH_CONFI
   const isT34 = reg.turma === 'turma_3' || reg.turma === 'turma_4' || reg.turma === 'turma_5' || reg.turma === 'turma_6';
   if (isT34) {
     const method = isPix ? 'pix' : (is10x ? 'installments10' : 'installments');
+    // Coupon registrations: everything falls proportionally with the discounted gross.
+    if (reg.finalAmount != null) {
+      return couponCommissions({ method, finalAmount: reg.finalAmount, listTotal: total, hasVendor: !!reg.vendor?.trim(), mmRate: batchConfig.mmRate });
+    }
     const taxes = FIXED_T34.taxes[method];
     const fixedCardFee = FIXED_T34.cardFee[method];
     const netAfterTax = FIXED_T34.netAfterTax;
@@ -923,6 +942,10 @@ function MentorshipRegistrationsSection() {
 
   // rc(reg) = resolveConfig for a registration (merges turma config rates + batch prices)
   const rc = (r: Registration) => resolveConfig(r, turmaConfigsList, taxRate);
+  // Coupons: custom card links by code (used by copyPaymentInstructions and the registration row)
+  const { data: couponsList = [] } = useQuery<AdminCoupon[]>({ queryKey: ['/api/coupons'] });
+  const couponLinks: Record<string, { card5?: string | null; card10?: string | null }> = {};
+  couponsList.forEach(c => { couponLinks[c.code] = { card5: c.card5PaymentLink, card10: c.card10PaymentLink }; });
 
   // Transfer control states
   const [transferDashboardOpen, setTransferDashboardOpen] = useState(false);
@@ -1507,53 +1530,38 @@ function MentorshipRegistrationsSection() {
   const copyPaymentInstructions = (reg: Registration) => {
     const batchConfig = rc(reg);
     const firstName = reg.name.split(' ')[0];
-    
+    const brl = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const hasCoupon = reg.finalAmount != null;
+    const couponLine = hasCoupon ? `\nCupom ${reg.couponCode} aplicado: -R$ ${brl(reg.discountAmount ?? 0)}` : '';
+    const footer = `Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 6 (Fevereiro a Abril 2027).
+Qualquer dúvida, estamos à disposição!`;
     let text = '';
-    
     if (reg.paymentMethod === 'pix') {
+      const pix = effectiveTotal(reg, batchConfig);
       text = `Olá ${firstName}!
-
-Seguem as instruções para pagamento via PIX:
-
-Valor: R$ ${batchConfig.pixPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-
+Seguem as instruções para pagamento via PIX:${couponLine}
+Valor: R$ ${brl(pix)}
 Chave PIX (CNPJ): 66.142.918/0001-83
 Beneficiário: Mentoria MM Treinamentos Ltda
-
-Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 6 (Fevereiro a Abril 2027).
-
-Qualquer dúvida, estamos à disposição!`;
-    } else if (reg.paymentMethod === 'installments10') {
-      const price10 = batchConfig.installment10Price || 1100;
-      const total10 = batchConfig.installment10Total || 11000;
-      const link10 = batchConfig.paymentLink10 || '';
-      text = `Olá ${firstName}!
-
-Seguem as instruções para pagamento no cartão de crédito:
-
-Valor: 10x de R$ ${price10.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} (sem juros)
-Total: R$ ${total10.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}${link10 ? `
-
-Link de pagamento: ${link10}` : ''}
-
-Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 6 (Fevereiro a Abril 2027).
-
-Qualquer dúvida, estamos à disposição!`;
+${footer}`;
     } else {
+      const is10 = reg.paymentMethod === 'installments10';
+      const n = is10 ? 10 : 5;
+      const total = effectiveTotal(reg, batchConfig);
+      const parcela = hasCoupon ? installmentValue(total, n) : (is10 ? (batchConfig.installment10Price || 1100) : batchConfig.installmentPrice);
+      const baseLink = is10 ? (batchConfig.paymentLink10 || '') : batchConfig.paymentLink;
+      // Coupon registrations never use the fixed InfinitePay link (it charges full price).
+      // Custom coupon link comes from the coupon itself; unknown here, so ask for a manual link.
+      const couponLink = hasCoupon ? couponLinks[reg.couponCode ?? '']?.[is10 ? 'card10' : 'card5'] : undefined;
+      const linkLine = hasCoupon
+        ? (couponLink ? `\nLink de pagamento: ${couponLink}` : `\nLink de pagamento: gerar no InfinitePay no valor de R$ ${brl(total)}`)
+        : (baseLink ? `\nLink de pagamento: ${baseLink}` : '');
       text = `Olá ${firstName}!
-
-Seguem as instruções para pagamento no cartão de crédito:
-
-Valor: 5x de R$ ${batchConfig.installmentPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} (sem juros)
-Total: R$ ${batchConfig.installmentTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-
-Link de pagamento: ${batchConfig.paymentLink}
-
-Após o pagamento, por favor envie o comprovante para confirmarmos sua inscrição na Mentoria Turma 6 (Fevereiro a Abril 2027).
-
-Qualquer dúvida, estamos à disposição!`;
+Seguem as instruções para pagamento no cartão de crédito:${couponLine}
+Valor: ${n}x de R$ ${brl(parcela)} (sem juros)
+Total: R$ ${brl(total)}${linkLine}
+${footer}`;
     }
-    
     navigator.clipboard.writeText(text);
     toast({
       title: "Instruções copiadas!",
@@ -1764,9 +1772,7 @@ Qualquer dúvida, estamos à disposição!`;
 
     const batchConfig = getSelectedBatchConfig();
     // Use correct total based on payment method
-    const isPix = selectedRegistration.paymentMethod === 'pix';
-    const is10x = selectedRegistration.paymentMethod === 'installments10';
-    const totalPrice = isPix ? batchConfig.pixPrice : (is10x && batchConfig.installment10Total ? batchConfig.installment10Total : batchConfig.installmentTotal);
+    const totalPrice = effectiveTotal(selectedRegistration, batchConfig);
     const currentPaidReais = (selectedRegistration.paidAmount || 0) / 100;
 
     // Validate partial payment fields
@@ -3204,11 +3210,21 @@ Qualquer dúvida, estamos à disposição!`;
                         data-testid={`badge-payment-${index}`}
                       >
                         {reg.paymentMethod === 'pix' 
-                          ? `PIX R$ ${batchConfig.pixPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
+                          ? `PIX R$ ${(reg.finalAmount ?? batchConfig.pixPrice).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
                           : reg.paymentMethod === 'installments10'
-                          ? `10x R$ ${(batchConfig.installment10Price || 1100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                          : `5x R$ ${batchConfig.installmentPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                          ? `10x R$ ${(reg.finalAmount != null ? installmentValue(reg.finalAmount, 10) : (batchConfig.installment10Price || 1100)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                          : `5x R$ ${(reg.finalAmount != null ? installmentValue(reg.finalAmount, 5) : batchConfig.installmentPrice).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                       </Badge>
+                      {reg.couponCode && (
+                        <Badge className="bg-emerald-600 shrink-0" data-testid={`badge-coupon-${index}`}>
+                          Cupom {reg.couponCode} -R$ {(reg.discountAmount ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </Badge>
+                      )}
+                      {reg.couponCode && reg.paymentMethod !== 'pix' && !couponLinks[reg.couponCode]?.[reg.paymentMethod === 'installments10' ? 'card10' : 'card5'] && (
+                        <Badge variant="outline" className="border-amber-500 text-amber-700 shrink-0" data-testid={`badge-coupon-link-${index}`}>
+                          gerar link manual R$ {(reg.finalAmount ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </Badge>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
@@ -6072,6 +6088,201 @@ function TurmaValueTables({ turmaConfigsList }: { turmaConfigsList: TurmaConfig[
 // ────────────────────────────────────────────────────────────
 // TurmaConfigsSection — full CRUD for per-turma financial config (flexible plans)
 // ─────────────────────────────────────────────────────────────────────────────
+function CouponsSection() {
+  const { toast } = useToast();
+  const [newOpen, setNewOpen] = useState(false);
+  const [usesFor, setUsesFor] = useState<AdminCoupon | null>(null);
+  const emptyForm = {
+    code: '', description: '', discountPercent: 10, turmaId: 'turma_6', maxUses: '',
+    validFrom: '', validUntil: '', card5PaymentLink: '', card10PaymentLink: '',
+  };
+  const [form, setForm] = useState(emptyForm);
+  const { data: coupons = [], isLoading } = useQuery<AdminCoupon[]>({ queryKey: ['/api/coupons'] });
+  const { data: uses = [], isLoading: usesLoading } = useQuery<any[]>({
+    queryKey: [`/api/coupons/${usesFor?.id}/uses`],
+    enabled: !!usesFor,
+  });
+  const fmtDate = (v: string | null) => v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+  const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        code: form.code,
+        description: form.description.trim() || null,
+        discountPercent: Number(form.discountPercent),
+        turmaId: form.turmaId === 'all' ? null : form.turmaId,
+        active: true,
+        maxUses: form.maxUses.trim() ? Number(form.maxUses) : null,
+        validFrom: form.validFrom ? new Date(form.validFrom).toISOString() : null,
+        validUntil: form.validUntil ? new Date(form.validUntil).toISOString() : null,
+        card5PaymentLink: form.card5PaymentLink.trim() || null,
+        card10PaymentLink: form.card10PaymentLink.trim() || null,
+      };
+      return apiRequest('POST', '/api/coupons', payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/coupons'] });
+      setNewOpen(false);
+      setForm(emptyForm);
+      toast({ title: 'Cupom criado!' });
+    },
+    onError: (error: any) => toast({ title: 'Erro ao criar cupom', description: error?.message || 'Verifique os campos (código já existente?).', variant: 'destructive' }),
+  });
+  const toggleMutation = useMutation({
+    mutationFn: async (c: AdminCoupon) => apiRequest('PATCH', `/api/coupons/${c.id}`, { active: !c.active }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['/api/coupons'] }),
+    onError: () => toast({ title: 'Erro', description: 'Não foi possível alterar o cupom.', variant: 'destructive' }),
+  });
+  return (
+    <Card className="bg-white border-gray-200 mt-6" data-testid="card-coupons">
+      <CardHeader className="flex flex-row items-center justify-between gap-4">
+        <div>
+          <CardTitle className="text-gray-900">Cupons de desconto</CardTitle>
+          <CardDescription className="text-gray-500">Ative, desative e acompanhe o uso. Cupons nunca são apagados, apenas desativados.</CardDescription>
+        </div>
+        <Button onClick={() => { setForm(emptyForm); setNewOpen(true); }} data-testid="button-new-coupon">
+          <Plus className="w-4 h-4 mr-1" /> Novo cupom
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <Loader2 className="w-5 h-5 animate-spin" />
+        ) : coupons.length === 0 ? (
+          <p className="text-sm text-gray-500">Nenhum cupom cadastrado.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Código</TableHead>
+                <TableHead>%</TableHead>
+                <TableHead>Turma</TableHead>
+                <TableHead>Validade</TableHead>
+                <TableHead>Usos</TableHead>
+                <TableHead>Ativo</TableHead>
+                <TableHead></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {coupons.map((c) => (
+                <TableRow key={c.id} data-testid={`row-coupon-${c.id}`}>
+                  <TableCell className="font-mono font-semibold">{c.code}{c.description ? <div className="text-xs font-normal text-gray-500">{c.description}</div> : null}</TableCell>
+                  <TableCell>{c.discountPercent}%</TableCell>
+                  <TableCell>{c.turmaId ? c.turmaId.replace('turma_', 'Turma ') : 'Todas'}</TableCell>
+                  <TableCell className="text-xs">{fmtDate(c.validFrom)} → {fmtDate(c.validUntil)}</TableCell>
+                  <TableCell>{c.usesCount}{c.maxUses != null ? ` / ${c.maxUses}` : ' / ∞'}</TableCell>
+                  <TableCell>
+                    <Switch checked={c.active} onCheckedChange={() => toggleMutation.mutate(c)} disabled={toggleMutation.isPending} data-testid={`switch-coupon-${c.id}`} />
+                  </TableCell>
+                  <TableCell>
+                    <Button variant="outline" size="sm" onClick={() => setUsesFor(c)} data-testid={`button-coupon-uses-${c.id}`}>Ver usos</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+      <Dialog open={newOpen} onOpenChange={setNewOpen}>
+        <DialogContent className="max-w-lg bg-white">
+          <DialogHeader>
+            <DialogTitle>Novo cupom</DialogTitle>
+            <DialogDescription>O código é salvo em maiúsculas (3 a 32 caracteres: letras, números, _ e -).</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2 space-y-1">
+              <Label>Código *</Label>
+              <Input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} data-testid="input-coupon-code" />
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label>Descrição</Label>
+              <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label>Desconto (%)</Label>
+              <Input type="number" min={1} max={100} value={form.discountPercent} onChange={(e) => setForm({ ...form, discountPercent: Number(e.target.value) })} data-testid="input-coupon-percent" />
+            </div>
+            <div className="space-y-1">
+              <Label>Turma</Label>
+              <Select value={form.turmaId} onValueChange={(v) => setForm({ ...form, turmaId: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent className="bg-white">
+                  <SelectItem value="turma_6">Turma 6</SelectItem>
+                  <SelectItem value="all">Todas</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Máximo de usos (vazio = ilimitado)</Label>
+              <Input type="number" min={1} value={form.maxUses} onChange={(e) => setForm({ ...form, maxUses: e.target.value })} />
+            </div>
+            <div />
+            <div className="space-y-1">
+              <Label>Válido a partir de</Label>
+              <Input type="datetime-local" value={form.validFrom} onChange={(e) => setForm({ ...form, validFrom: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label>Válido até</Label>
+              <Input type="datetime-local" value={form.validUntil} onChange={(e) => setForm({ ...form, validUntil: e.target.value })} />
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label>Link InfinitePay 5x com o valor com desconto (opcional)</Label>
+              <Input value={form.card5PaymentLink} onChange={(e) => setForm({ ...form, card5PaymentLink: e.target.value })} />
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label>Link InfinitePay 10x com o valor com desconto (opcional)</Label>
+              <Input value={form.card10PaymentLink} onChange={(e) => setForm({ ...form, card10PaymentLink: e.target.value })} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNewOpen(false)}>Cancelar</Button>
+            <Button onClick={() => createMutation.mutate()} disabled={createMutation.isPending || form.code.trim().length < 3} data-testid="button-save-coupon">
+              {createMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Criar cupom'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!usesFor} onOpenChange={(o) => { if (!o) setUsesFor(null); }}>
+        <DialogContent className="max-w-2xl bg-white">
+          <DialogHeader>
+            <DialogTitle>Usos do cupom {usesFor?.code}</DialogTitle>
+            <DialogDescription>Inscrições que usaram este cupom.</DialogDescription>
+          </DialogHeader>
+          {usesLoading ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : uses.length === 0 ? (
+            <p className="text-sm text-gray-500">Nenhum uso ainda.</p>
+          ) : (
+            <ScrollArea className="max-h-96">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Nome</TableHead>
+                    <TableHead>Pagamento</TableHead>
+                    <TableHead>Desconto</TableHead>
+                    <TableHead>Valor final</TableHead>
+                    <TableHead>Data</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {uses.map((u) => (
+                    <TableRow key={u.id}>
+                      <TableCell>{u.name}<div className="text-xs text-gray-500">{u.email}</div></TableCell>
+                      <TableCell>{u.paymentMethod === 'pix' ? 'PIX' : u.paymentMethod === 'installments10' ? '10x' : '5x'}</TableCell>
+                      <TableCell>R$ {brl(u.discountAmount)}</TableCell>
+                      <TableCell>R$ {brl(u.finalAmount)}</TableCell>
+                      <TableCell className="text-xs">{fmtDate(u.createdAt)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ScrollArea>
+          )}
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
+
 function TurmaConfigsSection() {
   const { toast } = useToast();
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -6611,6 +6822,7 @@ export default function AdminPage() {
 
           <TabsContent value="turmas">
             <TurmaConfigsSection />
+            <CouponsSection />
           </TabsContent>
         </Tabs>
 

@@ -9,8 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CheckCircle2, Loader2, CreditCard, Banknote, AlertCircle } from "lucide-react";
+import { CheckCircle2, Loader2, CreditCard, Banknote, AlertCircle, Tag } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { COUPON_INVALID_MESSAGE, installmentValue, normalizeCouponCode } from "@shared/coupon";
 
 interface PriceInfo {
   pixPrice: number;
@@ -41,6 +42,24 @@ const DEFAULT_PRICES: PriceInfo = {
   paymentLink10: "https://link.infinitepay.io/mentoria-mm/VC1DLUEtSQ-Z62S8A2tl5-12970,00",
 };
 
+interface AppliedCoupon {
+  code: string;
+  percent: number;
+  prices: {
+    pix: { list: number; final: number; discount: number };
+    installments: { list: number; final: number; discount: number; installmentValue: number };
+    installments10: { list: number; final: number; discount: number; installmentValue: number };
+  };
+}
+
+interface RegistrationResult {
+  couponCode?: string | null;
+  finalAmount?: number | null;
+  discountAmount?: number | null;
+  paymentLink?: string;
+  paymentLink10?: string;
+}
+
 function formatPrice(price: number): string {
   return price.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -49,6 +68,11 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "installments" | "installments10" | null>(null);
   const [emailError, setEmailError] = useState(false);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [result, setResult] = useState<RegistrationResult | null>(null);
   const { toast } = useToast();
   
   const { pixPrice, installmentPrice, installmentTotal, installment10Price, installment10Total, batchName, paymentLink, paymentLink10 } = priceInfo;
@@ -64,6 +88,36 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
     defaultValues: { turma: defaultTurma },
   });
 
+  const cp = appliedCoupon?.prices;
+  const pixShown = cp ? cp.pix.final : pixPrice;
+  const installmentShown = cp ? cp.installments.installmentValue : installmentPrice;
+  const installmentTotalShown = cp ? cp.installments.final : installmentTotal;
+  const installment10Shown = cp ? cp.installments10.installmentValue : installment10Price;
+  const installment10TotalShown = cp ? cp.installments10.final : installment10Total;
+
+  const applyCoupon = async () => {
+    const code = normalizeCouponCode(couponInput);
+    if (!code) return;
+    setCouponLoading(true);
+    setCouponError(null);
+    try {
+      const res = await apiRequest("POST", "/api/coupons/validate", { code, turma: watch("turma") || defaultTurma });
+      const data = await res.json();
+      setAppliedCoupon({ code: data.code, percent: data.percent, prices: data.prices });
+    } catch (error: any) {
+      setAppliedCoupon(null);
+      setCouponError(String(error?.message || "").startsWith("429") ? "Muitas tentativas. Aguarde alguns minutos." : COUPON_INVALID_MESSAGE);
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponError(null);
+    setCouponInput("");
+  };
+
   const selectedPayment = watch("paymentMethod");
   const cpfCnpjValue = watch("cpfCnpj");
   
@@ -76,6 +130,7 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
       return result.json();
     },
     onSuccess: (data, variables) => {
+      setResult(data?.registration ?? null);
       setPaymentMethod(variables.paymentMethod as "pix" | "installments" | "installments10");
       setIsSubmitted(true);
       onSuccess?.();
@@ -88,6 +143,10 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
         setPaymentMethod(variables.paymentMethod as "pix" | "installments" | "installments10");
         setIsSubmitted(true);
       } else {
+        if (errorMessage.includes("couponCode") || errorMessage.includes(COUPON_INVALID_MESSAGE)) {
+          setAppliedCoupon(null);
+          setCouponError(COUPON_INVALID_MESSAGE);
+        }
         toast({
           title: "Erro ao processar inscrição",
           description: errorMessage,
@@ -99,8 +158,26 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
 
   const onSubmit = async (data: InsertRegistration) => {
     // Always set batch to 3 (current batch)
-    registrationMutation.mutate({ ...data, batch: 3 });
+    registrationMutation.mutate({ ...data, batch: 3, ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}) });
   };
+
+  // On the 502 (email failed) path there is no response body; fall back to the applied coupon's prices.
+  const couponFinal = result?.finalAmount ?? (emailError && appliedCoupon && paymentMethod ? appliedCoupon.prices[paymentMethod].final : null);
+  const couponDiscount = result?.discountAmount ?? (emailError && appliedCoupon && paymentMethod ? appliedCoupon.prices[paymentMethod].discount : 0);
+  const couponCodeDone = result?.couponCode ?? appliedCoupon?.code;
+  const hasCoupon = couponFinal != null;
+  const pixDone = hasCoupon ? couponFinal : pixPrice;
+  const total5Done = hasCoupon ? couponFinal : installmentTotal;
+  const parcela5Done = hasCoupon ? installmentValue(couponFinal, 5) : installmentPrice;
+  const total10Done = hasCoupon ? couponFinal : installment10Total;
+  const parcela10Done = hasCoupon ? installmentValue(couponFinal, 10) : installment10Price;
+  const card5Link = hasCoupon ? result?.paymentLink : paymentLink;
+  const card10Link = hasCoupon ? result?.paymentLink10 : paymentLink10;
+  const couponLinkNote = (
+    <p className="text-sm text-muted-foreground" data-testid="text-coupon-link-pending">
+      Nossa equipe enviará o link de pagamento com o valor com desconto.
+    </p>
+  );
 
   if (isSubmitted && emailError && paymentMethod) {
     return (
@@ -118,6 +195,7 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
             <div className="space-y-4 max-w-md mx-auto">
               <div className="bg-muted/30 p-6 rounded-lg space-y-3">
                 <p className="font-semibold text-foreground">Dados para pagamento PIX ({batchName}):</p>
+                {hasCoupon && <p className="text-sm text-green-600" data-testid="text-coupon-applied-done">Cupom {couponCodeDone} aplicado: -R$ {formatPrice(couponDiscount)}</p>}
                 <div className="space-y-2 text-sm">
                   <p className="text-foreground">
                     <span className="text-muted-foreground">Chave PIX (CNPJ):</span><br />
@@ -129,7 +207,7 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
                   </p>
                   <p className="text-foreground">
                     <span className="text-muted-foreground">Valor:</span><br />
-                    <span className="font-bold text-lg text-primary">R$ {formatPrice(pixPrice)},00</span>
+                    <span className="font-bold text-lg text-primary">R$ {formatPrice(pixDone)}</span>
                   </p>
                 </div>
               </div>
@@ -144,25 +222,26 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
                 size="lg"
                 data-testid="button-payment"
               >
-                Pagar 5x R$ {formatPrice(installmentPrice)},00
+                Pagar 5x R$ {formatPrice(parcela5Done)}
               </Button>
               <p className="text-sm text-muted-foreground">
-                Total: R$ {formatPrice(installmentTotal)},00<br />
+                Total: R$ {formatPrice(total5Done)}<br />
                 Sua inscrição será confirmada após a aprovação do pagamento.<br />
                 A nota fiscal será enviada em até 5 dias após a confirmação.
               </p>
             </div>
           ) : (
             <div className="space-y-4 max-w-md mx-auto text-center">
-              <Button
-                onClick={() => window.open(paymentLink10, "_blank", "noopener,noreferrer")}
+              {card10Link ? (
+<Button
+                onClick={() => window.open(card10Link, "_blank", "noopener,noreferrer")}
                 size="lg"
                 data-testid="button-payment-10x"
               >
-                Pagar 10x R$ {formatPrice(installment10Price)},00
-              </Button>
+                Pagar 10x R$ {formatPrice(parcela10Done)}
+              </Button>) : couponLinkNote}
               <p className="text-sm text-muted-foreground">
-                Total: R$ {formatPrice(installment10Total)},00<br />
+                Total: R$ {formatPrice(total10Done)}<br />
                 Sua inscrição será confirmada após a aprovação do pagamento.<br />
                 A nota fiscal será enviada em até 5 dias após a confirmação.
               </p>
@@ -189,6 +268,7 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
               </p>
               <div className="bg-muted/30 p-6 rounded-lg space-y-3">
                 <p className="font-semibold text-foreground">Dados para pagamento PIX ({batchName}):</p>
+                {hasCoupon && <p className="text-sm text-green-600" data-testid="text-coupon-applied-done">Cupom {couponCodeDone} aplicado: -R$ {formatPrice(couponDiscount)}</p>}
                 <div className="space-y-2 text-sm">
                   <p className="text-foreground">
                     <span className="text-muted-foreground">Chave PIX (CNPJ):</span><br />
@@ -200,7 +280,7 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
                   </p>
                   <p className="text-foreground">
                     <span className="text-muted-foreground">Valor:</span><br />
-                    <span className="font-bold text-lg text-primary">R$ {formatPrice(pixPrice)},00</span>
+                    <span className="font-bold text-lg text-primary">R$ {formatPrice(pixDone)}</span>
                   </p>
                 </div>
               </div>
@@ -218,10 +298,10 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
                 size="lg"
                 data-testid="button-payment"
               >
-                Pagar 5x R$ {formatPrice(installmentPrice)},00
+                Pagar 5x R$ {formatPrice(parcela5Done)}
               </Button>
               <p className="text-sm text-muted-foreground">
-                Total: R$ {formatPrice(installmentTotal)},00<br />
+                Total: R$ {formatPrice(total5Done)}<br />
                 Sua inscrição será confirmada após a aprovação do pagamento.<br />
                 A nota fiscal será enviada em até 5 dias após a confirmação.
               </p>
@@ -231,15 +311,16 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
               <p className="text-muted-foreground mb-6">
                 Enviamos um email com o link de pagamento. Clique no botão abaixo para pagar parcelado no cartão.
               </p>
-              <Button
-                onClick={() => window.open(paymentLink10, "_blank", "noopener,noreferrer")}
+              {card10Link ? (
+<Button
+                onClick={() => window.open(card10Link, "_blank", "noopener,noreferrer")}
                 size="lg"
                 data-testid="button-payment-10x"
               >
-                Pagar 10x R$ {formatPrice(installment10Price)},00
-              </Button>
+                Pagar 10x R$ {formatPrice(parcela10Done)}
+              </Button>) : couponLinkNote}
               <p className="text-sm text-muted-foreground">
-                Total: R$ {formatPrice(installment10Total)},00<br />
+                Total: R$ {formatPrice(total10Done)}<br />
                 Sua inscrição será confirmada após a aprovação do pagamento.<br />
                 A nota fiscal será enviada em até 5 dias após a confirmação.
               </p>
@@ -401,7 +482,8 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
                     <Banknote className="w-5 h-5 mt-0.5 text-primary" />
                     <div>
                       <div className="font-semibold text-foreground">PIX à vista</div>
-                      <div className="text-2xl font-bold text-primary mt-1">R$ {formatPrice(pixPrice)},00</div>
+                      {cp && <div className="text-sm text-muted-foreground line-through mt-1">R$ {formatPrice(cp.pix.list)}</div>}
+                      <div className="text-2xl font-bold text-primary mt-1">R$ {formatPrice(pixShown)}</div>
                       <div className="text-sm text-muted-foreground mt-1">
                         Pagamento instantâneo via PIX
                       </div>
@@ -417,9 +499,10 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
                     <CreditCard className="w-5 h-5 mt-0.5 text-primary" />
                     <div>
                       <div className="font-semibold text-foreground">Cartão 5x</div>
-                      <div className="text-2xl font-bold text-primary mt-1">5x R$ {formatPrice(installmentPrice)},00</div>
+                      {cp && <div className="text-sm text-muted-foreground line-through mt-1">5x R$ {formatPrice(installmentPrice)}</div>}
+                      <div className="text-2xl font-bold text-primary mt-1">5x R$ {formatPrice(installmentShown)}</div>
                       <div className="text-sm text-muted-foreground mt-1">
-                        Total: R$ {formatPrice(installmentTotal)},00 (sem juros)
+                        Total: R$ {formatPrice(installmentTotalShown)} (sem juros)
                       </div>
                     </div>
                   </div>
@@ -433,9 +516,10 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
                     <CreditCard className="w-5 h-5 mt-0.5 text-primary" />
                     <div>
                       <div className="font-semibold text-foreground">Cartão 10x</div>
-                      <div className="text-2xl font-bold text-primary mt-1">10x R$ {formatPrice(installment10Price)},00</div>
+                      {cp && <div className="text-sm text-muted-foreground line-through mt-1">10x R$ {formatPrice(installment10Price)}</div>}
+                      <div className="text-2xl font-bold text-primary mt-1">10x R$ {formatPrice(installment10Shown)}</div>
                       <div className="text-sm text-muted-foreground mt-1">
-                        Total: R$ {formatPrice(installment10Total)},00 (sem juros)
+                        Total: R$ {formatPrice(installment10TotalShown)} (sem juros)
                       </div>
                     </div>
                   </div>
@@ -447,6 +531,39 @@ export default function RegistrationForm({ onSuccess, priceInfo = DEFAULT_PRICES
             )}
           </div>
 
+          <div className="space-y-2">
+            <Label htmlFor="coupon">Cupom de desconto (opcional)</Label>
+            {appliedCoupon ? (
+              <div className="flex items-center justify-between gap-3 p-3 rounded-lg border-2 border-green-600 bg-green-50 dark:bg-green-950/20" data-testid="coupon-applied">
+                <div className="flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-400">
+                  <Tag className="w-4 h-4" />
+                  Cupom {appliedCoupon.code} aplicado: {appliedCoupon.percent}% de desconto
+                </div>
+                <Button type="button" variant="ghost" size="sm" onClick={removeCoupon} data-testid="button-remove-coupon">
+                  Remover
+                </Button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <Input
+                  id="coupon"
+                  value={couponInput}
+                  onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setCouponError(null); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyCoupon(); } }}
+                  placeholder="Código do cupom"
+                  maxLength={32}
+                  data-testid="input-coupon"
+                  className={couponError ? "border-destructive" : ""}
+                />
+                <Button type="button" variant="outline" onClick={applyCoupon} disabled={couponLoading || !couponInput.trim()} data-testid="button-apply-coupon">
+                  {couponLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Aplicar"}
+                </Button>
+              </div>
+            )}
+            {couponError && (
+              <p className="text-sm text-destructive" data-testid="text-coupon-error">{couponError}</p>
+            )}
+          </div>
           <Button 
             type="submit" 
             className="w-full" 

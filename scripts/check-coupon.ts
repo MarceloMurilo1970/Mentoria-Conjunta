@@ -1,5 +1,5 @@
 // Numeric and validation checks for the coupon logic. Run: npx tsx scripts/check-coupon.ts
-import { applyDiscount, installmentValue, evaluateCoupon, normalizeCouponCode, type CouponLike } from "../shared/coupon";
+import { applyDiscount, couponCommissions, installmentValue, evaluateCoupon, normalizeCouponCode, type CouponLike } from "../shared/coupon";
 import { couponCreateSchema } from "../shared/schema";
 
 let failed = 0;
@@ -64,6 +64,21 @@ check("exhausted", (() => { const r = ev({ maxUses: 3 }, { usesCount: 3 }); retu
 check("below maxUses", ev({ maxUses: 3 }, { usesCount: 2 }).ok === true);
 check("normalize code", normalizeCouponCode("  mentoria10\n") === "MENTORIA10");
 
+// Repasse table (plan decision 2): [method, list, final, taxes, cardFee, net, vendor, mm, hf]
+const repasse = [
+  ["pix", 10756.65, 9680.99, 1137.52, 0, 8543.47, 1956.64, 4391.44, 2195.39],
+  ["installments", 11948.07, 10753.26, 1263.51, 946.29, 8543.46, 1956.64, 4391.44, 2195.38],
+  ["installments10", 12970, 11673, 1371.58, 1757.95, 8543.47, 1956.64, 4391.44, 2195.39],
+] as const;
+for (const [method, listTotal, finalAmount, taxes, cardFee, net, vendor, mm, hf] of repasse) {
+  const c = couponCommissions({ method, finalAmount, listTotal, hasVendor: true });
+  check(`repasse ${method} with vendor`,
+    c.taxes === taxes && c.cardFee === cardFee && c.netAfterTax === net && c.vendorComm === vendor && c.mmComm === mm && c.hfComm === hf, c);
+  check(`repasse ${method} parts add up`, Math.round((c.vendorComm + c.mmComm + c.hfComm) * 100) === Math.round(c.netAfterTax * 100), c);
+  const nv = couponCommissions({ method, finalAmount, listTotal, hasVendor: false });
+  check(`repasse ${method} without vendor`,
+    nv.vendorComm === 0 && nv.netAfterTax === net && Math.round((nv.mmComm + nv.hfComm) * 100) === Math.round(net * 100), nv);
+}
 if (failed > 0) {
   console.log(`${failed} check(s) FAILED`);
   process.exit(1);
